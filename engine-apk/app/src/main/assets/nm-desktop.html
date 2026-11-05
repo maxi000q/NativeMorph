@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,
+ maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>NativeMorph Desktop</title>
+<!-- nm-page v2 -->
+<style>
+html,body{margin:0;padding:0;height:100%;background:#05070d;overflow:hidden;
+ -webkit-user-select:none;user-select:none;touch-action:none}
+#screen{width:100vw;height:100vh}
+#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;
+ color:#9aa3b5;font:12px/1.4 system-ui;pointer-events:none;
+ text-shadow:0 1px 2px #000}
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<div id="hint">loading the screen...</div>
+<script src="core/rfb.js"></script>
+<script type="module">
+import * as rfbmod from './core/rfb.js';
+
+var RFB = (rfbmod && (rfbmod.default || rfbmod.RFB)) || window.RFB;
+var rfb = null;
+var hint = document.getElementById('hint');
+var drops = 0;
+
+function show(text) {
+  hint.style.display = 'block';
+  hint.textContent = text;
+}
+
+function stage(text) {
+  try { window.__nmBridge.onStage(text); } catch (e) {}
+}
+
+function connect() {
+  if (!RFB) { show('the screen code did not load - restart the machine'); return; }
+  rfb = new RFB(document.getElementById('screen'),
+    'ws://' + location.host,
+    { credentials: { password: '' } });
+  rfb.scaleViewport = true;
+  rfb.resizeSession = false;
+  rfb.showDotCursor = true;
+  rfb.background = '#05070d';
+  rfb.addEventListener('connect', function () {
+    drops = 0;
+    hint.style.display = 'none';
+    try { window.__nmBridge.onConnected(); } catch (e) {}
+  });
+  rfb.addEventListener('disconnect', function (e) {
+    rfb = null;
+    show('connection lost, retrying...');
+    stage('connection lost, retrying...');
+    if (!drops) { try { window.__nmBridge.onDisconnected(); } catch (e) {} }
+    drops++;
+    if (!e.detail || !e.detail.clean) { setTimeout(connect, 2000); }
+  });
+}
+
+/* Android keycode -> X11 keysym, US layout. `meta` bit 1 = shift */
+var SHIFTED = {
+  '`': 0x7e, '1': 0x21, '2': 0x40, '3': 0x23, '4': 0x24, '5': 0x25,
+  '6': 0x5e, '7': 0x26, '8': 0x2a, '9': 0x28, '0': 0x29,
+  '-': 0x5f, '=': 0x2b, '[': 0x7b, ']': 0x7d, '\\': 0x7c,
+  ';': 0x3a, "'": 0x22, ',': 0x3c, '.': 0x3e, '/': 0x3f
+};
+
+function keysym(c, shift) {
+  if (c >= 29 && c <= 54) { return (shift ? 0x41 : 0x61) + c - 29; }
+  if (c >= 7 && c <= 16) {
+    var d = '0123456789'.charAt(c - 7);
+    return shift ? SHIFTED[d] : d.charCodeAt(0);
+  }
+  if (c >= 131 && c <= 142) { return 0xffbe + c - 131; }
+  var plain = {
+    19: 0xff52, 20: 0xff54, 21: 0xff51, 22: 0xff53, 23: 0xff0d,
+    62: 0x20, 66: 0xff0d, 160: 0xff0d, 67: 0xff08, 61: 0xff09,
+    111: 0xff1b, 4: 0xff1b, 112: 0xffff, 59: 0xffe1, 60: 0xffe2,
+    113: 0xffe3, 114: 0xffe4, 57: 0xffe9, 58: 0xffea, 117: 0xffe7,
+    118: 0xffe8, 92: 0xff55, 93: 0xff56, 122: 0xff50, 123: 0xff57,
+    115: 0xffe5, 55: 0x2c, 56: 0x2e, 68: 0x60, 69: 0x2d, 70: 0x3d,
+    71: 0x5b, 72: 0x5d, 73: 0x5c, 74: 0x3b, 75: 0x27, 76: 0x2f,
+    77: 0x40, 81: 0x2b
+  };
+  if (!shift) { return plain[c]; }
+  var sh = {
+    55: 0x3c, 56: 0x3e, 68: 0x7e, 69: 0x5f, 70: 0x2b, 71: 0x7b,
+    72: 0x7d, 73: 0x7c, 74: 0x3a, 75: 0x22, 76: 0x3f
+  };
+  return sh[c];
+}
+
+function send(ks, down) {
+  if (rfb && ks) { try { rfb.sendKey(ks, null, down); } catch (e) {} }
+}
+
+/* plain key press / release from the overlay pad (holds allowed) */
+window.__nmKey = function (code, down, meta) {
+  send(keysym(code, meta & 1), down);
+};
+
+/* one tap with sticky modifiers applied around it */
+window.__nmTap = function (code, meta) {
+  var m = [];
+  if (meta & 2) { m.push(0xffe3); }
+  if (meta & 4) { m.push(0xffe9); }
+  if (meta & 8) { m.push(0xffe7); }
+  for (var i = 0; i < m.length; i++) { send(m[i], true); }
+  var ks = keysym(code, meta & 1);
+  send(ks, true);
+  send(ks, false);
+  for (var j = m.length - 1; j >= 0; j--) { send(m[j], false); }
+};
+
+/* text typed on the phone keyboard, one call per character */
+window.__nmText = function (ch) {
+  var ks;
+  if (ch === '\n') { ks = 0xff0d; }
+  else if (ch === '\t') { ks = 0xff09; }
+  else if (ch.charCodeAt(0) < 0x100) { ks = ch.charCodeAt(0); }
+  else { ks = 0x01000000 + ch.charCodeAt(0); }
+  send(ks, true);
+  send(ks, false);
+};
+
+window.__nmCad = function () {
+  send(0xffe3, true); send(0xffe9, true);
+  send(0xffff, true); send(0xffff, false);
+  send(0xffe9, false); send(0xffe3, false);
+};
+
+window.__nmMouse = function (kind, x, y) { /* reserved */ };
+connect();
+</script>
+</body>
+</html>

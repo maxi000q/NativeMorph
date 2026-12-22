@@ -506,8 +506,10 @@ std::string ecfg_to_text(const EcfgDoc& doc, int engine_major) {
   return oss.str();
 }
 
-SettingsResult acquire_settings(const std::vector<uint8_t>& pack_bytes,
-                                const PckFile& p) {
+namespace {
+
+SettingsResult acquire_settings_impl(const uint8_t* data, size_t size,
+                                     const PckFile& p) {
   SettingsResult res;
   const PckEntry* pg = nullptr;
   const PckEntry* pb = nullptr;
@@ -522,12 +524,17 @@ SettingsResult acquire_settings(const std::vector<uint8_t>& pack_bytes,
   res.found = true;
 
   if (pg) {
-    auto raw = read_entry(pack_bytes, p, *pg);
-    res.text.assign(raw.begin(), raw.end());
+    if (pg->offset + pg->size <= size) {
+      auto raw = std::vector<uint8_t>(data + pg->offset,
+                                      data + pg->offset + pg->size);
+      res.text.assign(raw.begin(), raw.end());
+    }
   }
 
   if (pb) {
-    auto raw = read_entry(pack_bytes, p, *pb);
+    if (pb->offset + pb->size > size) return res;
+    auto raw = std::vector<uint8_t>(data + pb->offset,
+                                    data + pb->offset + pb->size);
     EcfgDoc doc;
     std::string err;
     const EcfgStatus st =
@@ -553,6 +560,17 @@ SettingsResult acquire_settings(const std::vector<uint8_t>& pack_bytes,
     }
   }
   return res;
+}
+
+}
+
+SettingsResult acquire_settings(const std::vector<uint8_t>& pack_bytes,
+                                const PckFile& p) {
+  return acquire_settings_impl(pack_bytes.data(), pack_bytes.size(), p);
+}
+
+SettingsResult acquire_settings(const PackData& pack, const PckFile& p) {
+  return acquire_settings_impl(pack.data(), pack.size(), p);
 }
 
 }

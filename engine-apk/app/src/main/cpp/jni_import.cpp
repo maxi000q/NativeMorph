@@ -22,8 +22,6 @@
 
 namespace {
 
-constexpr uint64_t kMaxOnDevicePack = uint64_t(1610) * 1024 * 1024;
-
 bool has_suffix_ci(const std::string& s, const std::string& suf) {
   if (s.size() < suf.size()) return false;
   for (size_t i = 0; i < suf.size(); i++) {
@@ -34,17 +32,6 @@ bool has_suffix_ci(const std::string& s, const std::string& suf) {
     if (a != b) return false;
   }
   return true;
-}
-
-bool read_whole(const std::string& path, std::vector<uint8_t>& out) {
-  std::ifstream f(path, std::ios::binary | std::ios::ate);
-  if (!f) return false;
-  std::streamoff n = f.tellg();
-  if (n < 0) return false;
-  f.seekg(0, std::ios::beg);
-  out.resize(size_t(n));
-  if (n > 0) f.read(reinterpret_cast<char*>(out.data()), n);
-  return f.good() || n == 0;
 }
 
 uint64_t file_size_of(const std::string& path) {
@@ -262,14 +249,14 @@ std::string verify_json(const nm::VerifyResult& v) {
   return out;
 }
 
-std::string apply_camera_compat(const std::vector<uint8_t>& buf,
+std::string apply_camera_compat(const nm::PackData& pack,
                                 const nm::PckFile& p,
                                 std::string& settings_text,
                                 std::vector<nm::AddedFile>& added,
                                 nm::PortabilityReport& rep,
                                 Progress& progress) {
   progress("verify", 54, "Checking camera controls...");
-  const nm::CameraScan cam = nm::scan_camera(buf, p);
+  const nm::CameraScan cam = nm::scan_camera(pack, p);
   if (!cam.camera_code) return "none";
   if (cam.touch_camera) return "ok";
   const bool emu_off = nm::mouse_emulation_disabled(settings_text);
@@ -324,21 +311,13 @@ Java_com_nativemorph_engine_NativeBridge_importGame(JNIEnv* env, jobject,
 
     const uint64_t src_size = file_size_of(mapped);
     if (src_size == 0) return to_jstr(env, error_json("empty or unreadable pack"));
-    if (src_size > kMaxOnDevicePack)
-      return to_jstr(env, error_json(
-          "pack is " + human_bytes(src_size) +
-          "; the on-device v1 importer handles packs up to ~1.6 GB"));
 
     progress("inspect", 15, "Parsing pack container...");
-    nm::PckFile p;
-    nm::load_pck(p, mapped);
-
-    std::vector<uint8_t> buf;
-    if (!read_whole(mapped, buf))
-      return to_jstr(env, error_json("failed to read pack data"));
+    nm::PackView view;
+    nm::PckFile p = nm::load_pck_view(view, mapped);
 
     progress("inspect", 25, "Auditing portability...");
-    nm::PortabilityReport rep = nm::inspect(buf, p);
+    nm::PortabilityReport rep = nm::inspect(*view, p);
 
     if (rep.engine == nm::EngineKind::UnityDetected || !rep.native_loadable) {
       progress("done", 100, "Rejected (see report)");
@@ -373,7 +352,7 @@ Java_com_nativemorph_engine_NativeBridge_importGame(JNIEnv* env, jobject,
     nm::PatchOptions opts = parse_opts(opts_raw);
     opts.engine_major = p.runtime_flavor();
     progress("patch", 35, "Reading project settings...");
-    nm::SettingsResult settings = nm::acquire_settings(buf, p);
+    nm::SettingsResult settings = nm::acquire_settings(*view, p);
     if (!settings.found)
       return to_jstr(env, error_json(
           "no project.godot / project.binary inside the pack - this looks "
@@ -400,7 +379,7 @@ Java_com_nativemorph_engine_NativeBridge_importGame(JNIEnv* env, jobject,
     {
       progress("verify", 45, "Compile check: scanning scripts...");
       std::string fixed_settings;
-      verify = nm::verify_pack(buf, p, patched, p.runtime_flavor(),
+      verify = nm::verify_pack(*view, p, patched, p.runtime_flavor(),
                                fixed_settings);
       if (!fixed_settings.empty()) final_settings = fixed_settings;
       const size_t fixed_cnt =
@@ -428,11 +407,12 @@ Java_com_nativemorph_engine_NativeBridge_importGame(JNIEnv* env, jobject,
     std::vector<uint8_t> repl(final_settings.begin(), final_settings.end());
     std::vector<nm::AddedFile> added;
     const std::string cam_state =
-        apply_camera_compat(buf, p, final_settings, added, rep, progress);
+        apply_camera_compat(*view, p, final_settings, added, rep, progress);
     if (final_settings != patched)
       repl.assign(final_settings.begin(), final_settings.end());
-    nm::repack(buf, p, repl,
-               settings.remove_binary ? "project.binary" : "", added, out_pck);
+    nm::repack_mapped(*view, p, repl,
+                      settings.remove_binary ? "project.binary" : "",
+                      added, out_pck);
 
     const uint64_t out_size = file_size_of(out_pck);
     if (out_size == 0)
@@ -455,7 +435,7 @@ Java_com_nativemorph_engine_NativeBridge_importGame(JNIEnv* env, jobject,
         for (const auto& e : p.entries) {
           if (e.path != icon_path) continue;
           try {
-            std::vector<uint8_t> bytes = nm::read_entry(buf, p, e);
+            std::vector<uint8_t> bytes = nm::read_entry(*view, p, e);
             if (bytes.empty() || bytes.size() > 8u * 1024 * 1024) break;
             const std::string ext = icon_path.substr(
                 icon_path.find_last_of('.') + 1);
@@ -533,21 +513,17 @@ Java_com_nativemorph_engine_NativeBridge_repairGame(JNIEnv* env, jobject,
     Progress progress(env, j_progress);
     progress("inspect", 5, "Reloading the game pack...");
 
-    nm::PckFile p;
-    nm::load_pck(p, pck);
-
-    std::vector<uint8_t> buf;
-    if (!read_whole(pck, buf))
-      return to_jstr(env, error_json("failed to read the pack data"));
+    nm::PackView view;
+    nm::PckFile p = nm::load_pck_view(view, pck);
 
     progress("inspect", 20, "Auditing portability...");
-    nm::PortabilityReport rep = nm::inspect(buf, p);
+    nm::PortabilityReport rep = nm::inspect(*view, p);
 
     nm::PatchOptions opts = parse_opts(opts_raw);
     opts.engine_major = p.runtime_flavor();
 
     progress("patch", 35, "Reading project settings...");
-    nm::SettingsResult settings = nm::acquire_settings(buf, p);
+    nm::SettingsResult settings = nm::acquire_settings(*view, p);
     if (!settings.found)
       return to_jstr(env, error_json(
           "no project settings inside the pack"));
@@ -562,7 +538,7 @@ Java_com_nativemorph_engine_NativeBridge_repairGame(JNIEnv* env, jobject,
     progress("verify", 55, "Compile check: scanning scripts & resources...");
     std::string final_settings = patched, fixed_settings;
     nm::VerifyResult verify =
-        nm::verify_pack(buf, p, patched, p.runtime_flavor(), fixed_settings);
+        nm::verify_pack(*view, p, patched, p.runtime_flavor(), fixed_settings);
     if (!fixed_settings.empty()) final_settings = fixed_settings;
     const size_t fixed_cnt =
         std::count_if(verify.issues.begin(), verify.issues.end(),
@@ -574,13 +550,14 @@ Java_com_nativemorph_engine_NativeBridge_repairGame(JNIEnv* env, jobject,
 
     std::vector<nm::AddedFile> added;
     const std::string cam_state =
-        apply_camera_compat(buf, p, final_settings, added, rep, progress);
+        apply_camera_compat(*view, p, final_settings, added, rep, progress);
 
     progress("repack", 75, "Rebuilding the repaired pack...");
     const std::string out_pck = pck + ".new";
     std::vector<uint8_t> repl(final_settings.begin(), final_settings.end());
-    nm::repack(buf, p, repl,
-               settings.remove_binary ? "project.binary" : "", added, out_pck);
+    nm::repack_mapped(*view, p, repl,
+                      settings.remove_binary ? "project.binary" : "",
+                      added, out_pck);
 
     if (file_size_of(out_pck) == 0)
       return to_jstr(env, error_json("repair produced no output"));

@@ -77,8 +77,10 @@ bool has_code(const std::string& src, const char* const* list, size_t n) {
 
 }
 
-CameraScan scan_camera(const std::vector<uint8_t>& pack_bytes,
-                       const PckFile& p) {
+namespace {
+
+CameraScan scan_camera_impl(const uint8_t* data, size_t total,
+                            const PckFile& p) {
   CameraScan out;
   for (const auto& e : p.entries) {
     if (!ends_with_ci(e.path, ".gd")) continue;
@@ -86,7 +88,8 @@ CameraScan scan_camera(const std::vector<uint8_t>& pack_bytes,
     if (e.size == 0 || e.size > kMaxEntryRead) continue;
     std::vector<uint8_t> bytes;
     try {
-      bytes = read_entry(pack_bytes, p, e);
+      if (e.offset + e.size > total) continue;
+      bytes = std::vector<uint8_t>(data + e.offset, data + e.offset + e.size);
     } catch (...) {
       continue;
     }
@@ -107,6 +110,17 @@ CameraScan scan_camera(const std::vector<uint8_t>& pack_bytes,
       out.joypad_camera = true;
   }
   return out;
+}
+
+}
+
+CameraScan scan_camera(const std::vector<uint8_t>& pack_bytes,
+                       const PckFile& p) {
+  return scan_camera_impl(pack_bytes.data(), pack_bytes.size(), p);
+}
+
+CameraScan scan_camera(const PackData& pack, const PckFile& p) {
+  return scan_camera_impl(pack.data(), pack.size(), p);
 }
 
 std::string camera_compat_script(int engine_major) {

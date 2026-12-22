@@ -119,11 +119,13 @@ std::string clean_res_path(const std::string& raw) {
 
 }
 
-VerifyResult verify_pack(const std::vector<uint8_t>& pack_bytes,
-                         const PckFile& p,
-                         const std::string& settings_text,
-                         int engine_major,
-                         std::string& fixed_settings_out) {
+namespace {
+
+VerifyResult verify_pack_impl(const uint8_t* data, size_t total,
+                              const PckFile& p,
+                              const std::string& settings_text,
+                              int engine_major,
+                              std::string& fixed_settings_out) {
   VerifyResult res;
   fixed_settings_out = settings_text;
 
@@ -157,7 +159,8 @@ VerifyResult verify_pack(const std::vector<uint8_t>& pack_bytes,
     std::vector<uint8_t> bytes;
     try {
       if (e.size == 0 || e.size > kMaxEntryRead) continue;
-      bytes = read_entry(pack_bytes, p, e);
+      if (e.offset + e.size > total) continue;
+      bytes = std::vector<uint8_t>(data + e.offset, data + e.offset + e.size);
     } catch (...) {
       continue;
     }
@@ -288,6 +291,25 @@ VerifyResult verify_pack(const std::vector<uint8_t>& pack_bytes,
   }
 
   return res;
+}
+
+}
+
+VerifyResult verify_pack(const std::vector<uint8_t>& pack_bytes,
+                         const PckFile& p,
+                         const std::string& settings_text,
+                         int engine_major,
+                         std::string& fixed_settings_out) {
+  return verify_pack_impl(pack_bytes.data(), pack_bytes.size(), p,
+                          settings_text, engine_major, fixed_settings_out);
+}
+
+VerifyResult verify_pack(const PackData& pack, const PckFile& p,
+                         const std::string& settings_text,
+                         int engine_major,
+                         std::string& fixed_settings_out) {
+  return verify_pack_impl(pack.data(), pack.size(), p,
+                          settings_text, engine_major, fixed_settings_out);
 }
 
 }

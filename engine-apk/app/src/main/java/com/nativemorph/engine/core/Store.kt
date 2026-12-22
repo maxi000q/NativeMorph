@@ -98,6 +98,18 @@ object Prefs {
     private fun sp(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    fun language(ctx: Context): String =
+        sp(ctx).getString("language", "en") ?: "en"
+
+    fun setLanguage(ctx: Context, v: String) =
+        sp(ctx).edit().putString("language", v).apply()
+
+    fun showWindows(ctx: Context): Boolean =
+        sp(ctx).getBoolean("show_windows", false)
+
+    fun setShowWindows(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean("show_windows", v).apply()
+
     fun layout(ctx: Context): String =
         sp(ctx).getString("layout", Layouts.CLASSIC) ?: Layouts.CLASSIC
 

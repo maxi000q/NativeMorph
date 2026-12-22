@@ -52,8 +52,14 @@ int main(int argc, char** argv) {
       std::printf("{\"ok\":false,\"error\":\"%s\"}\n", jesc_out(e.what()).c_str());
       return 1;
     }
-    std::vector<uint8_t> ba = slurp(a.mapped_path);
-    std::vector<uint8_t> bb = slurp(b.mapped_path);
+    nm::PackView va;
+    nm::PackView vb;
+    nm::PckFile pa = nm::load_pck_view(va, argv[2]);
+    nm::PckFile pb2 = nm::load_pck_view(vb, argv[3]);
+    a = pa;
+    b = pb2;
+    const uint8_t* ba = va->data();
+    const uint8_t* bb = vb->data();
     bool a_binary = false, b_binary = false, b_pg = false;
     for (const auto& e : a.entries) if (e.path == "project.binary") a_binary = true;
     for (const auto& e : b.entries) {
@@ -89,7 +95,7 @@ int main(int argc, char** argv) {
         if (eb.path == ea.path) { hit = &eb; break; }
       if (!hit) { std::printf("{\"ok\":false,\"error\":\"missing %s\"}\n", jesc_out(ea.path).c_str()); return 1; }
       if (ea.size != hit->size ||
-          std::memcmp(ba.data() + ea.offset, bb.data() + hit->offset, size_t(ea.size)) != 0) {
+          std::memcmp(ba + ea.offset, bb + hit->offset, size_t(ea.size)) != 0) {
         std::printf("{\"ok\":false,\"error\":\"content differs: %s\"}\n", jesc_out(ea.path).c_str());
         return 1;
       }
@@ -105,10 +111,9 @@ int main(int argc, char** argv) {
   }
   const std::string src = argv[1], work = argv[2], opts_raw = argv[3];
   try {
-    nm::PckFile p;
-    nm::load_pck(p, src);
-    std::vector<uint8_t> buf = slurp(p.mapped_path);
-    nm::PortabilityReport rep = nm::inspect(buf, p);
+    nm::PackView view;
+    nm::PckFile p = nm::load_pck_view(view, src);
+    nm::PortabilityReport rep = nm::inspect(*view, p);
     if (rep.engine == nm::EngineKind::UnityDetected || !rep.native_loadable) {
       std::printf("{\"ok\":false,\"rejected\":true}\n");
       return 1;
@@ -118,7 +123,7 @@ int main(int argc, char** argv) {
       return 1;
     }
 
-    nm::SettingsResult settings = nm::acquire_settings(buf, p);
+    nm::SettingsResult settings = nm::acquire_settings(*view, p);
     if (!settings.found) {
       std::printf("{\"ok\":false,\"error\":\"no project.godot/project.binary\"}\n");
       return 1;
@@ -145,8 +150,9 @@ int main(int argc, char** argv) {
 
     std::vector<uint8_t> repl(patched.begin(), patched.end());
     const std::string out_pck = work + "/game.pck";
-    nm::repack(buf, p, repl,
-               settings.remove_binary ? "project.binary" : "", out_pck);
+    nm::repack_mapped(*view, p, repl,
+                      settings.remove_binary ? "project.binary" : "",
+                      {}, out_pck);
 
     std::string icon_file;
     {
@@ -163,7 +169,7 @@ int main(int argc, char** argv) {
       if (!icon_path.empty() && decodable(icon_path)) {
         for (const auto& e : p.entries) {
           if (e.path != icon_path) continue;
-          std::vector<uint8_t> bytes = nm::read_entry(buf, p, e);
+          std::vector<uint8_t> bytes = nm::read_entry(*view, p, e);
           if (!bytes.empty() && bytes.size() <= 8u * 1024 * 1024) {
             const std::string ext = icon_path.substr(icon_path.find_last_of('.') + 1);
             std::ofstream f(work + "/icon." + ext, std::ios::binary | std::ios::trunc);

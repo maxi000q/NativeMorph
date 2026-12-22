@@ -20,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.nativemorph.engine.core.Gpu
+import com.nativemorph.engine.core.L10n
 import com.nativemorph.engine.core.Layouts
 import com.nativemorph.engine.core.Prefs
 import com.nativemorph.engine.core.Profiles
@@ -124,11 +125,13 @@ class SettingsActivity : ComponentActivity() {
             ),
         )
 
-        buildPerformance(body)
-        buildControls(body)
-        buildCamera(body)
-        buildBackground(body)
-        buildGraphics(body)
+        val t = L10n.strings(this)
+        buildGeneral(body, t)
+        buildPerformance(body, t)
+        buildControls(body, t)
+        buildCamera(body, t)
+        buildBackground(body, t)
+        buildGraphics(body, t)
         buildAbout(body)
 
         setContentView(root)
@@ -405,26 +408,49 @@ class SettingsActivity : ComponentActivity() {
         ).apply { topMargin = Ui.dp(4f); bottomMargin = Ui.dp(4f) }
     }
 
-    private fun buildPerformance(body: LinearLayout) {
-        section(body, IconGlyphs.BOLT, "PERFORMANCE")
+    private fun buildGeneral(body: LinearLayout, t: L10n.Strings) {
+        section(body, IconGlyphs.LANGUAGE, t.appLanguage.uppercase())
+
+        val current = Prefs.language(this)
+        val langCard = card()
+        langCard.addView(rowTitle(t.appLanguage, true))
+        langCard.addView(description(t.appLanguageDesc))
+        langCard.addView(segmented(
+            L10n.CODES.map { it to L10n.name(it) },
+            current,
+            textSizeVal = 10f,
+        ) { code ->
+            Prefs.setLanguage(this, code)
+            recreate()
+            Toast.makeText(this, L10n.strings(this).languageChanged, Toast.LENGTH_SHORT).show()
+        })
+        body.addView(langCard)
+
+        val winCard = card().apply { setPadding(paddingLeft, Ui.dp(14f), paddingRight, paddingBottom) }
+        winCard.addView(switchRow(
+            t.showWindowsTile,
+            t.showWindowsTileDesc,
+            Prefs.showWindows(this),
+        ) { Prefs.setShowWindows(this, it) })
+        body.addView(winCard)
+    }
+
+    private fun buildPerformance(body: LinearLayout, t: L10n.Strings) {
+        section(body, IconGlyphs.BOLT, t.performance)
 
         val c1 = card()
-        c1.addView(rowTitle("FPS counter", true))
-        c1.addView(description(
-            "Live FPS overlay inside running games, measured from real rendered frames."
-        ))
+        c1.addView(rowTitle(t.fpsCounter, true))
+        c1.addView(description(t.fpsCounterDesc))
         c1.addView(segmented(
-            listOf("off" to "Off", "compact" to "Compact", "full" to "Full"),
+            listOf("off" to t.off, "compact" to t.compact, "full" to t.full),
             Prefs.fpsHud(this),
         ) { Prefs.setFpsHud(this, it) })
-        c1.addView(rowTitle("Compact shows FPS only. Full adds CPU, RAM and GPU load."))
+        c1.addView(rowTitle(t.fpsFullNote))
         body.addView(c1)
 
         val c2 = card().apply { setPadding(paddingLeft, Ui.dp(14f), paddingRight, paddingBottom) }
-        c2.addView(rowTitle("Frame rate limit", true))
-        c2.addView(description(
-            "Applies to imported games. Changing it re-packs the game once, the next time you launch it."
-        ))
+        c2.addView(rowTitle(t.frameRateLimit, true))
+        c2.addView(description(t.frameRateLimitDesc))
         c2.addView(segmented(
             Profiles.FPS_CAPS.map { (if (it <= 0) "unl" else it.toString()) to Profiles.capLabel(it) },
             Prefs.fpsCap(this).let { if (it <= 0) "unl" else it.toString() },
@@ -435,14 +461,12 @@ class SettingsActivity : ComponentActivity() {
         body.addView(c2)
     }
 
-    private fun buildControls(body: LinearLayout) {
-        section(body, IconGlyphs.GAMEPAD, "CONTROLS")
+    private fun buildControls(body: LinearLayout, t: L10n.Strings) {
+        section(body, IconGlyphs.GAMEPAD, t.controls)
 
         val c1 = card()
-        c1.addView(rowTitle("On-screen layout", true))
-        c1.addView(description(
-            "The control scheme shown above running games. You can also override it per game."
-        ))
+        c1.addView(rowTitle(t.onScreenLayout, true))
+        c1.addView(description(t.onScreenLayoutDesc))
         val layoutRows = LinkedHashMap<String, LinearLayout>()
         val current = Prefs.layout(this)
         for (id in Layouts.all) {
@@ -463,47 +487,47 @@ class SettingsActivity : ComponentActivity() {
 
         val c0 = card().apply { setPadding(paddingLeft, Ui.dp(14f), paddingRight, paddingBottom) }
         c0.addView(switchRow(
-            "Show on-screen buttons",
-            "Draws the gamepad overlay during games. Keep it off for touch games - the screen stays clean and every touch goes straight to the game.",
+            t.showOnScreenButtons,
+            t.showOnScreenButtonsDesc,
             Prefs.overlayVisuals(this),
         ) { Prefs.setOverlayVisuals(this, it) })
         body.addView(c0)
 
         val c2 = card().apply { setPadding(paddingLeft, Ui.dp(14f), paddingRight, paddingBottom) }
         c2.addView(
-            linkRow("Custom Controls editor", "Design your own gamepad: move, resize, add buttons") {
+            linkRow(t.customControlsEditor, t.customControlsEditorDesc) {
                 startActivity(
                     android.content.Intent(this, CustomControlsActivity::class.java)
                 )
             },
         )
-        c2.addView(sliderRow("Button size", 70, 140,
+        c2.addView(sliderRow(t.buttonSize, 70, 140,
             (Prefs.buttonScale(this) * 100).toInt(), { "$it%" }) {
             Prefs.setButtonScale(this, it / 100f)
         })
         c2.addView(divider())
-        c2.addView(sliderRow("Button transparency", 30, 100,
+        c2.addView(sliderRow(t.buttonTransparency, 30, 100,
             (Prefs.buttonAlpha(this) * 100).toInt(), { "$it%" }) {
             Prefs.setButtonAlpha(this, it / 100f)
         })
         c2.addView(divider())
-        c2.addView(switchRow("Haptic feedback", "Vibrate when a button edge is hit",
+        c2.addView(switchRow(t.hapticFeedback, t.hapticFeedbackDesc,
             Prefs.haptics(this)) { Prefs.setHaptics(this, it) })
         body.addView(c2)
     }
 
-    private fun buildCamera(body: LinearLayout) {
-        section(body, IconGlyphs.ZOOM_IN, "CAMERA")
+    private fun buildCamera(body: LinearLayout, t: L10n.Strings) {
+        section(body, IconGlyphs.ZOOM_IN, t.camera)
 
         val c1 = card()
         c1.addView(switchRow(
-            "Camera stick",
-            "Right-side joystick that steers the camera in any game (drag-to-look).",
+            t.cameraStick,
+            t.cameraStickDesc,
             Prefs.cameraStick(this),
         ) { Prefs.setCameraStick(this, it) })
         c1.addView(divider())
         c1.addView(sliderRow(
-            "Joystick sensitivity", 15, 250,
+            t.joystickSensitivity, 15, 250,
             (Prefs.cameraSensitivity(this) * 100).toInt(),
             { v ->
                 "$v% - " + when {
@@ -518,8 +542,8 @@ class SettingsActivity : ComponentActivity() {
         body.addView(c1)
     }
 
-    private fun buildBackground(body: LinearLayout) {
-        section(body, IconGlyphs.PALETTE, "BACKGROUND")
+    private fun buildBackground(body: LinearLayout, t: L10n.Strings) {
+        section(body, IconGlyphs.PALETTE, t.background)
 
         bgCard = card()
         body.addView(bgCard)
@@ -531,16 +555,15 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun rebuildBackgroundCard() {
+        val t = L10n.strings(this)
         val c = bgCard ?: return
         c.removeAllViews()
         val imageMode = Backdrop.mode(this) == Backdrop.MODE_IMAGE
 
-        c.addView(rowTitle("Background style", true))
-        c.addView(description(
-            "The default animated wave, or any picture from your gallery."
-        ))
+        c.addView(rowTitle(t.backgroundStyle, true))
+        c.addView(description(t.backgroundStyleDesc))
         c.addView(segmented(
-            listOf("wave" to "Default", "image" to "Image"),
+            listOf("wave" to t.waveDefault, "image" to t.backgroundImage),
             if (imageMode) "image" else "wave",
         ) { key ->
             if (key == "image") {
@@ -562,16 +585,16 @@ class SettingsActivity : ComponentActivity() {
             c.addView(divider())
             c.addView(
                 linkRow(
-                    "Choose another image",
-                    "Pick a different picture and confirm it.",
+                    t.chooseAnotherImage,
+                    t.chooseAnotherImageDesc,
                     IconGlyphs.IMAGE,
                 ) { pickWallpaper.launch("image/*") },
             )
             c.addView(divider())
             c.addView(
                 linkRow(
-                    "Back to the default wave",
-                    "Removes the picture and brings the animated background back.",
+                    t.backToWave,
+                    t.backToWaveDesc,
                     IconGlyphs.CLOSE,
                 ) {
                     Backdrop.clearImage(this)
@@ -584,24 +607,21 @@ class SettingsActivity : ComponentActivity() {
         }
 
         c.addView(divider())
-        c.addView(rowTitle("Background color", true))
-        c.addView(description(
-            "The stock purple can be swapped for any color you like."
-        ))
+        c.addView(rowTitle(t.backgroundColor, true))
+        c.addView(description(t.backgroundColorDesc))
         c.addView(swatchGrid())
         c.addView(
             linkRow(
-                "Custom color",
-                "Mix your own with hue, saturation and brightness.",
+                t.customColor,
+                t.customColorDesc,
                 IconGlyphs.PALETTE,
             ) { showColorPicker() },
         )
 
         c.addView(divider())
         c.addView(switchRow(
-            "Animate background",
-            "The wave keeps moving while it is on. Turn it off for a still " +
-                "background that also saves battery.",
+            t.animateBackground,
+            t.animateBackgroundDesc,
             Prefs.bgAnimate(this),
         ) {
             Prefs.setBgAnimate(this, it)
@@ -776,13 +796,14 @@ class SettingsActivity : ComponentActivity() {
             )
         )
         box.addView(hueSeek)
-        box.addView(sliderLabel("Hue", hueValue))
+        val tt = L10n.strings(this)
+        box.addView(sliderLabel(tt.hue, hueValue))
         box.addView(satBar)
         box.addView(satSeek)
-        box.addView(sliderLabel("Saturation", satValue))
+        box.addView(sliderLabel(tt.saturation, satValue))
         box.addView(valBar)
         box.addView(valSeek)
-        box.addView(sliderLabel("Brightness", valValue))
+        box.addView(sliderLabel(tt.brightness, valValue))
         hexLabel.setPadding(0, Ui.dp(10f), 0, 0)
         box.addView(hexLabel)
 
@@ -857,8 +878,8 @@ class SettingsActivity : ComponentActivity() {
             .show()
     }
 
-    private fun buildGraphics(body: LinearLayout) {
-        section(body, IconGlyphs.MEMORY, "GRAPHICS")
+    private fun buildGraphics(body: LinearLayout, t: L10n.Strings) {
+        section(body, IconGlyphs.MEMORY, t.graphics)
 
         val gpu = Gpu.info
         val c1 = card()
@@ -895,10 +916,8 @@ class SettingsActivity : ComponentActivity() {
         )
         c1.addView(gpuHead)
         c1.addView(divider())
-        c1.addView(rowTitle("Optimization profile", true))
-        c1.addView(description(
-            "Applied when a game is imported. The default is picked from your GPU."
-        ))
+        c1.addView(rowTitle(t.optimizationProfile, true))
+        c1.addView(description(t.optimizationProfileDesc))
         for (id in Profiles.all()) {
             c1.addView(selectRow(
                 Profiles.label(id), Profiles.description(id), id == Prefs.profile(this),
@@ -909,7 +928,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun buildAbout(body: LinearLayout) {
-        section(body, IconGlyphs.INFO, "ABOUT")
+        section(body, IconGlyphs.INFO, L10n.strings(this).aboutSection)
 
         val c1 = card()
         c1.addView(rowLabel("NativeMorph Engine ${UpdateChecker.currentVersion(this)}"))

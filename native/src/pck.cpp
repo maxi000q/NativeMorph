@@ -7,13 +7,64 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace nm {
+
+PackData::~PackData() {
+  if (map_) ::munmap(map_, size_);
+  if (fd_ >= 0) ::close(fd_);
+}
+
+PackData::PackData(PackData&& other) noexcept
+    : fd_(other.fd_), map_(other.map_), size_(other.size_),
+      view_(other.view_), path_(std::move(other.path_)) {
+  other.fd_ = -1;
+  other.map_ = nullptr;
+  other.size_ = 0;
+  other.view_ = nullptr;
+}
+
+PackData& PackData::operator=(PackData&& other) noexcept {
+  if (this != &other) {
+    this->~PackData();
+    new (this) PackData(std::move(other));
+  }
+  return *this;
+}
+
+PackView PackData::open(const std::string& path) {
+  int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) throw std::runtime_error("cannot open pack: " + path);
+  struct stat st {};
+  if (::fstat(fd, &st) != 0 || st.st_size <= 0) {
+    ::close(fd);
+    throw std::runtime_error("cannot size pack: " + path);
+  }
+  size_t sz = size_t(st.st_size);
+  void* m = ::mmap(nullptr, sz, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (m == MAP_FAILED) {
+    ::close(fd);
+    throw std::runtime_error("cannot map pack: " + path);
+  }
+  PackData d;
+  d.fd_ = fd;
+  d.map_ = m;
+  d.size_ = sz;
+  d.view_ = static_cast<const uint8_t*>(m);
+  d.path_ = path;
+  return PackView(new PackData(std::move(d)));
+}
+
 namespace {
 uint32_t rd_le32(const uint8_t* p) {
   return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
@@ -179,33 +230,40 @@ std::string clean_path(const char* p, size_t n) {
 
 }
 
-void load_pck(PckFile& p, const std::string& input_path) {
-  p.source_path = input_path;
-  p.mapped_path = input_path;
+namespace {
 
-  std::vector<uint8_t> buf = read_file(p.mapped_path);
-  if (is_zip(buf))
-    p.mapped_path = extract_from_zip(p.mapped_path),
-    buf = read_file(p.mapped_path);
+struct PackSource {
+  const uint8_t* data = nullptr;
+  size_t size = 0;
+};
 
-  uint64_t base = 0;
-  if (rd_le32(buf.data()) != PCK_MAGIC) {
-    Embedded e = find_embedded_pck(buf);
-    if (!e.found) {
-      if (has_suffix_ci(input_path, ".exe"))
-        throw std::runtime_error(
-            "this .exe does not contain the game data (no embedded pack). "
-            "It is just the Windows launcher: pick the .pck file that sits "
-            "next to it in the game folder instead");
-      throw std::runtime_error(
-          "not a Godot game pack (no GDPC container found). Supported inputs: "
-          ".pck / self-contained .exe / .zip bundle / Godot .apk export");
-    }
-    base = e.start;
+bool looks_like_zip(const PackSource& s) {
+  return s.size >= 4 && s.data[0] == 'P' && s.data[1] == 'K' &&
+         ((s.data[2] == 3 && s.data[3] == 4) ||
+          (s.data[2] == 5 && s.data[3] == 6) ||
+          (s.data[2] == 7 && s.data[3] == 8));
+}
+
+Embedded find_embedded(const PackSource& s) {
+  Embedded e;
+  if (s.size < 4 + 8 + 4) return e;
+  const size_t n = s.size;
+  const uint8_t* base = s.data;
+  if (std::memcmp(base + n - 4, "GDPC", 4) != 0) return e;
+  uint64_t sz = rd_le64(base + n - 12);
+  if (sz > n - 12) return e;
+  uint64_t st = uint64_t(n) - 12 - sz;
+  if (rd_le32(base + st) == PCK_MAGIC) {
+    e.start = st;
+    e.found = true;
   }
+  return e;
+}
 
-  const uint8_t* h = buf.data() + base;
-  const size_t bsize = buf.size() - base;
+void parse_directory(PckFile& p, const PackSource& s, uint64_t base,
+                     uint64_t dir_off) {
+  const uint8_t* h = s.data + base;
+  const size_t bsize = s.size - size_t(base);
   if (bsize < 20) throw std::runtime_error("truncated pack header");
   if (rd_le32(h + 0) != PCK_MAGIC)
     throw std::runtime_error("bad magic (expected GDPC)");
@@ -216,8 +274,6 @@ void load_pck(PckFile& p, const std::string& input_path) {
   p.ver_major = rd_le32(h + 8);
   p.ver_minor = rd_le32(h + 12);
   p.ver_patch = rd_le32(h + 16);
-
-  uint64_t dir_off = 0;
 
   if (p.format == 1) {
     if (bsize < 84) throw std::runtime_error("truncated v1 header");
@@ -246,22 +302,22 @@ void load_pck(PckFile& p, const std::string& input_path) {
     }
   }
 
-  if (dir_off + 4 > buf.size())
+  if (dir_off + 4 > s.size)
     throw std::runtime_error("directory offset points past EOF");
-  uint32_t count = rd_le32(buf.data() + dir_off);
+  uint32_t count = rd_le32(s.data + dir_off);
   if (count == 0 || count > 5'000'000)
     throw std::runtime_error("implausible file_count " + std::to_string(count));
 
   size_t off = dir_off + 4;
   p.entries.reserve(count);
   for (uint32_t i = 0; i < count; i++) {
-    if (off + 4 > buf.size()) throw std::runtime_error("directory truncated");
-    uint32_t plen = rd_le32(buf.data() + off); off += 4;
-    if (plen == 0 || plen > 4096 || off + plen + 32 > buf.size())
+    if (off + 4 > s.size) throw std::runtime_error("directory truncated");
+    uint32_t plen = rd_le32(s.data + off); off += 4;
+    if (plen == 0 || plen > 4096 || off + plen + 32 > s.size)
       throw std::runtime_error("implausible path length at entry " + std::to_string(i));
     PckEntry e;
     {
-      const char* rp = reinterpret_cast<const char*>(buf.data() + off);
+      const char* rp = reinterpret_cast<const char*>(s.data + off);
 
       for (uint32_t k = 0; k < plen; k++) {
         const uint8_t ch = uint8_t(rp[k]);
@@ -272,24 +328,113 @@ void load_pck(PckFile& p, const std::string& input_path) {
       if (e.path.empty()) throw std::runtime_error("empty path in directory");
     }
     off += plen;
-    const uint64_t rel = rd_le64(buf.data() + off); off += 8;
-    e.size = rd_le64(buf.data() + off); off += 8;
-    std::memcpy(e.md5, buf.data() + off, 16); off += 16;
+    const uint64_t rel = rd_le64(s.data + off); off += 8;
+    e.size = rd_le64(s.data + off); off += 8;
+    std::memcpy(e.md5, s.data + off, 16); off += 16;
     if (p.format >= 2) {
-      e.flags = rd_le32(buf.data() + off); off += 4;
+      e.flags = rd_le32(s.data + off); off += 4;
     }
     e.offset = p.file_base + rel;
     if (e.flags & pckflag::REMOVAL) continue;
-    if (e.offset + e.size > uint64_t(buf.size()))
+    if (e.offset + e.size > uint64_t(s.size))
       throw std::runtime_error("entry '" + e.path + "' spans past EOF");
     p.entries.push_back(std::move(e));
   }
 }
 
+PckFile parse_view(const PackSource& s, const std::string& input_path,
+                   const std::string& mapped_path) {
+  PckFile p;
+  p.source_path = input_path;
+  p.mapped_path = mapped_path;
+  uint64_t base = 0;
+  if (rd_le32(s.data) != PCK_MAGIC) {
+    Embedded e = find_embedded(s);
+    if (!e.found) {
+      if (has_suffix_ci(input_path, ".exe"))
+        throw std::runtime_error(
+            "this .exe does not contain the game data (no embedded pack). "
+            "It is just the Windows launcher: pick the .pck file that sits "
+            "next to it in the game folder instead");
+      throw std::runtime_error(
+          "not a Godot game pack (no GDPC container found). Supported inputs: "
+          ".pck / self-contained .exe / .zip bundle / Godot .apk export");
+    }
+    base = e.start;
+  }
+  parse_directory(p, s, base, 0);
+  return p;
+}
+
+}
+
+PckFile load_pck_view(PackView& view, const std::string& input_path) {
+  PackData::open(input_path).swap(view);
+  PackSource s{view->data(), view->size()};
+  if (looks_like_zip(s)) {
+    std::string inner = extract_from_zip(view->path());
+    view.reset();
+    PackData::open(inner).swap(view);
+    s = PackSource{view->data(), view->size()};
+    PckFile p = parse_view(s, input_path, view->path());
+    std::remove(inner.c_str());
+    return p;
+  }
+  return parse_view(s, input_path, view->path());
+}
+
+void load_pck(PckFile& p, const std::string& input_path) {
+  p.entries.clear();
+  std::string mapped = input_path;
+  {
+    PackView probe;
+    try {
+      PackData::open(mapped).swap(probe);
+    } catch (const std::exception&) {
+      probe.reset();
+    }
+    PackSource s{probe ? probe->data() : nullptr, probe ? probe->size() : 0};
+    if (!s.data) {
+      std::vector<uint8_t> buf = read_file(mapped);
+      s = PackSource{buf.data(), buf.size()};
+    }
+    if (looks_like_zip(s)) {
+      mapped = extract_from_zip(mapped);
+      probe.reset();
+    }
+  }
+  PackView view;
+  try {
+    PackData::open(mapped).swap(view);
+  } catch (const std::exception&) {
+    view.reset();
+  }
+  PackSource s{view ? view->data() : nullptr, view ? view->size() : 0};
+  if (!s.data) {
+    std::vector<uint8_t> buf = read_file(mapped);
+    s = PackSource{buf.data(), buf.size()};
+    p = parse_view(s, input_path, mapped);
+    return;
+  }
+  p = parse_view(s, input_path, mapped);
+}
 std::vector<uint8_t> read_entry(const std::vector<uint8_t>& pack_bytes,
                                 const PckFile& p, const PckEntry& e) {
   (void)p;
   const uint8_t* src = pack_bytes.data() + e.offset;
+  return std::vector<uint8_t>(src, src + e.size);
+}
+
+std::vector<uint8_t> read_entry_raw(const uint8_t* src, uint64_t size) {
+  return std::vector<uint8_t>(src, src + size);
+}
+
+std::vector<uint8_t> read_entry(const PackData& pack, const PckFile& p,
+                                const PckEntry& e) {
+  (void)p;
+  if (e.offset + e.size > pack.size())
+    throw std::runtime_error("entry '" + e.path + "' spans past EOF");
+  const uint8_t* src = pack.data() + e.offset;
   return std::vector<uint8_t>(src, src + e.size);
 }
 
@@ -320,11 +465,41 @@ void write_entry_v1(std::vector<uint8_t>& out, const std::string& path,
 
 }
 
-void repack(const std::vector<uint8_t>& pack_bytes, const PckFile& p,
-            const std::vector<uint8_t>& replacement_settings,
-            const std::string& remove_path,
-            const std::vector<AddedFile>& added_files,
-            const std::string& out_path) {
+namespace {
+
+size_t padded_entry_size(const PckFile& p, uint64_t raw) {
+  if (p.format >= 3) return size_t((raw + 15) & ~uint64_t(15));
+  return size_t(raw);
+}
+
+void stream_write(std::ofstream& f, const uint8_t* data, size_t size) {
+  const size_t kChunk = size_t(8) << 20;
+  size_t done = 0;
+  while (done < size) {
+    size_t take = std::min(kChunk, size - done);
+    f.write(reinterpret_cast<const char*>(data + done), std::streamsize(take));
+    if (!f.good()) throw std::runtime_error("write failed");
+    done += take;
+  }
+}
+
+void stream_pad(std::ofstream& f, size_t n) {
+  static const char zeros[16] = {};
+  while (n) {
+    size_t take = std::min(n, sizeof zeros);
+    f.write(zeros, std::streamsize(take));
+    if (!f.good()) throw std::runtime_error("write failed");
+    n -= take;
+  }
+}
+
+}
+
+void repack_stream(const uint8_t* pack_data, size_t pack_size, const PckFile& p,
+                   const std::vector<uint8_t>& replacement_settings,
+                   const std::string& remove_path,
+                   const std::vector<AddedFile>& added_files,
+                   const std::string& out_path) {
   const bool replacing = !replacement_settings.empty();
 
   struct Out {
@@ -332,6 +507,11 @@ void repack(const std::vector<uint8_t>& pack_bytes, const PckFile& p,
     const AddedFile* add;
     bool replaced;
     const std::string& path() const { return add ? add->path : src->path; }
+  };
+  auto raw_size = [&](const Out& o) -> uint64_t {
+    if (o.replaced) return uint64_t(replacement_settings.size());
+    if (o.add != nullptr) return uint64_t(o.add->bytes.size());
+    return o.src->size;
   };
   std::vector<Out> outs;
   bool have_settings_entry = false;
@@ -390,29 +570,30 @@ void repack(const std::vector<uint8_t>& pack_bytes, const PckFile& p,
   const uint64_t payload_base =
       p.format <= 2 ? uint64_t(head.size() + dir_size) : uint64_t(head.size());
 
-  std::vector<uint8_t> body;
-  body.reserve(1 << 22);
   std::vector<uint64_t> abs_off(n, 0);
+  uint64_t body_len = 0;
   {
     size_t i = 0;
-    auto emit = [&](bool replaced, const AddedFile* add) {
-      abs_off[i] = payload_base + body.size();
-      if (replaced) {
-        body.insert(body.end(), replacement_settings.begin(),
-                    replacement_settings.end());
-      } else if (add != nullptr) {
-        body.insert(body.end(), add->bytes.begin(), add->bytes.end());
-      } else {
-        const PckEntry& e = *outs[i].src;
-        const uint8_t* src = pack_bytes.data() + e.offset;
-        body.insert(body.end(), src, src + e.size);
-      }
-      if (p.format >= 3)
-        while (body.size() % 16) body.push_back(0);
+    auto account = [&](bool replaced, const AddedFile* add, uint64_t raw) {
+      (void)replaced;
+      (void)add;
+      abs_off[i] = payload_base + body_len;
+      body_len += padded_entry_size(p, raw);
       i++;
     };
-    for (size_t k = 0; k < outs.size(); k++) emit(outs[k].replaced, outs[k].add);
-    if (append_settings) emit(true, nullptr);
+    for (const Out& o : outs) account(o.replaced, o.add, raw_size(o));
+    if (append_settings) account(true, nullptr, replacement_settings.size());
+  }
+
+  if (p.format == 2) {
+    for (int b = 0; b < 8; b++)
+      head[24 + b] = uint8_t(payload_base >> (8 * b));
+  } else if (p.format >= 3) {
+    const uint64_t dir_offset = uint64_t(head.size()) + body_len;
+    for (int b = 0; b < 8; b++)
+      head[24 + b] = uint8_t(payload_base >> (8 * b));
+    for (int b = 0; b < 8; b++)
+      head[32 + b] = uint8_t(dir_offset >> (8 * b));
   }
 
   std::vector<uint8_t> dir;
@@ -458,33 +639,85 @@ void repack(const std::vector<uint8_t>& pack_bytes, const PckFile& p,
                 fresh, 0);
   }
 
-  if (p.format == 2) {
-    for (int b = 0; b < 8; b++)
-      head[24 + b] = uint8_t(payload_base >> (8 * b));
-  } else if (p.format >= 3) {
-    const uint64_t dir_offset = uint64_t(head.size() + body.size());
-    for (int b = 0; b < 8; b++)
-      head[24 + b] = uint8_t(payload_base >> (8 * b));
-    for (int b = 0; b < 8; b++)
-      head[32 + b] = uint8_t(dir_offset >> (8 * b));
-  }
-
   std::ofstream f(out_path, std::ios::binary | std::ios::trunc);
   if (!f) throw std::runtime_error("cannot write " + out_path);
-  f.write(reinterpret_cast<const char*>(head.data()), head.size());
+  stream_write(f, head.data(), head.size());
   if (p.format <= 2) {
-    f.write(reinterpret_cast<const char*>(dir.data()), dir.size());
-    f.write(reinterpret_cast<const char*>(body.data()), body.size());
+    stream_write(f, dir.data(), dir.size());
+    size_t i = 0;
+    auto emit = [&](bool replaced, const AddedFile* add) {
+      if (replaced) {
+        stream_write(f, replacement_settings.data(), replacement_settings.size());
+      } else if (add != nullptr) {
+        stream_write(f, add->bytes.data(), add->bytes.size());
+      } else {
+        const PckEntry& e = *outs[i].src;
+        if (e.offset + e.size > pack_size)
+          throw std::runtime_error("entry '" + e.path + "' spans past EOF");
+        stream_write(f, pack_data + e.offset, size_t(e.size));
+      }
+      i++;
+    };
+    for (size_t k = 0; k < outs.size(); k++)
+      emit(outs[k].replaced, outs[k].add);
+    if (append_settings) emit(true, nullptr);
   } else {
-    f.write(reinterpret_cast<const char*>(body.data()), body.size());
-    f.write(reinterpret_cast<const char*>(dir.data()), dir.size());
+    size_t i = 0;
+    auto emit = [&](bool replaced, const AddedFile* add) {
+      if (replaced) {
+        stream_write(f, replacement_settings.data(), replacement_settings.size());
+        const size_t stored = padded_entry_size(p, uint64_t(replacement_settings.size()));
+        if (stored > replacement_settings.size())
+          stream_pad(f, stored - replacement_settings.size());
+      } else if (add != nullptr) {
+        stream_write(f, add->bytes.data(), add->bytes.size());
+        const size_t stored = padded_entry_size(p, uint64_t(add->bytes.size()));
+        if (stored > add->bytes.size()) stream_pad(f, stored - add->bytes.size());
+      } else {
+        const PckEntry& e = *outs[i].src;
+        if (e.offset + e.size > pack_size)
+          throw std::runtime_error("entry '" + e.path + "' spans past EOF");
+        stream_write(f, pack_data + e.offset, size_t(e.size));
+        const size_t stored = padded_entry_size(p, e.size);
+        if (stored > e.size) stream_pad(f, stored - e.size);
+      }
+      i++;
+    };
+    for (size_t k = 0; k < outs.size(); k++)
+      emit(outs[k].replaced, outs[k].add);
+    if (append_settings) emit(true, nullptr);
+    stream_write(f, dir.data(), dir.size());
   }
   f.close();
   if (!f.good()) throw std::runtime_error("write failed for " + out_path);
 }
 
-PortabilityReport inspect(const std::vector<uint8_t>& pack_bytes,
-                          const PckFile& p) {
+void repack(const std::vector<uint8_t>& pack_bytes, const PckFile& p,
+            const std::vector<uint8_t>& replacement_settings,
+            const std::string& remove_path,
+            const std::vector<AddedFile>& added_files,
+            const std::string& out_path) {
+  repack_stream(pack_bytes.data(), pack_bytes.size(), p, replacement_settings,
+                remove_path, added_files, out_path);
+}
+
+void repack_mapped(const PackData& pack, const PckFile& p,
+                   const std::vector<uint8_t>& replacement_settings,
+                   const std::string& remove_path,
+                   const std::vector<AddedFile>& added_files,
+                   const std::string& out_path) {
+  repack_stream(pack.data(), pack.size(), p, replacement_settings,
+                remove_path, added_files, out_path);
+}
+
+namespace {
+
+PortabilityReport inspect_impl(const uint8_t* pack_data, size_t pack_size,
+                               const PckFile& p) {
+  struct Mapped {
+    const uint8_t* data_ = nullptr;
+    size_t size_ = 0;
+  } pack{pack_data, pack_size};
   PortabilityReport r;
   r.engine = EngineKind::GodotNative;
   r.engine_version = std::to_string(p.ver_major) + "." +
@@ -517,7 +750,8 @@ PortabilityReport inspect(const std::vector<uint8_t>& pack_bytes,
     if (e.flags & pckflag::DELTA) delta_entries = true;
 
     if (pth.size() > 12 && pth.substr(pth.size() - 12) == ".gdextension") {
-      const auto text = read_entry(pack_bytes, p, e);
+      if (e.offset + e.size > pack.size_) continue;
+      const auto text = read_entry_raw(pack.data_ + e.offset, e.size);
       const std::string head(text.begin(),
                              text.begin() + std::min<size_t>(text.size(), 256));
       if (head.find("windows") != std::string::npos ||
@@ -583,6 +817,17 @@ PortabilityReport inspect(const std::vector<uint8_t>& pack_bytes,
     r.notes.push_back({"NATIVE_OK", buf, false});
   }
   return r;
+}
+
+}
+
+PortabilityReport inspect(const std::vector<uint8_t>& pack_bytes,
+                          const PckFile& p) {
+  return inspect_impl(pack_bytes.data(), pack_bytes.size(), p);
+}
+
+PortabilityReport inspect(const PackData& pack, const PckFile& p) {
+  return inspect_impl(pack.data(), pack.size(), p);
 }
 
 }

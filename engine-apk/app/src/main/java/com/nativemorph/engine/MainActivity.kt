@@ -24,6 +24,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import com.nativemorph.engine.core.CrashSentinel
 import com.nativemorph.engine.core.EnvPacks
+import com.nativemorph.engine.core.L10n
 import com.nativemorph.engine.core.EnvRuntime
 import com.nativemorph.engine.core.FolderScan
 import com.nativemorph.engine.core.GameLibrary
@@ -117,9 +118,30 @@ class MainActivity : ComponentActivity() {
         buildChrome()
     }
 
+    private fun applyLocale() {
+        val t = L10n.strings(this)
+        val cats = mutableListOf(
+            XmbCategory(CAT_SETTINGS, t.settingsCategory, IconGlyphs.SETTINGS),
+            XmbCategory(CAT_MUSIC, t.musicCategory, IconGlyphs.LIBRARY_MUSIC),
+            XmbCategory(CAT_VIDEO, t.videoCategory, IconGlyphs.VIDEO_LIBRARY),
+            XmbCategory(CAT_GAME, t.gameCategory, IconGlyphs.SPORTS_ESPORTS),
+            XmbCategory(CAT_BROWSER, t.browserCategory, IconGlyphs.GLOBE),
+        )
+        if (Prefs.showWindows(this))
+            cats.add(XmbCategory(CAT_WINDOWS, t.windowsCategory, IconGlyphs.DESKTOP_WINDOWS))
+        cats.add(XmbCategory(CAT_LINUX, t.linuxCategory, IconGlyphs.TERMINAL))
+        val keepWindows = xmb.selectedCategory()?.id
+        xmb.setCategories(cats)
+        if (keepWindows == CAT_WINDOWS && !Prefs.showWindows(this)) {
+            xmb.selectCategory(CAT_GAME)
+        }
+        if (!Prefs.showWindows(this)) xmb.setItems(CAT_WINDOWS, emptyList())
+    }
+
     override fun onResume() {
         super.onResume()
         Ui.immersive(this)
+        applyLocale()
         xmb.setRunning(true)
         xmb.applyBackdrop()
         tickClock()
@@ -175,17 +197,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        xmb.setCategories(
-            listOf(
-                XmbCategory(CAT_SETTINGS, "Settings", IconGlyphs.SETTINGS),
-                XmbCategory(CAT_MUSIC, "Music", IconGlyphs.LIBRARY_MUSIC),
-                XmbCategory(CAT_VIDEO, "Video", IconGlyphs.VIDEO_LIBRARY),
-                XmbCategory(CAT_GAME, "Game", IconGlyphs.SPORTS_ESPORTS),
-                XmbCategory(CAT_BROWSER, "Browser", IconGlyphs.GLOBE),
-                XmbCategory(CAT_WINDOWS, "Windows", IconGlyphs.DESKTOP_WINDOWS),
-                XmbCategory(CAT_LINUX, "Linux", IconGlyphs.TERMINAL),
-            )
-        )
+        applyLocale()
         root.addView(xmb)
         xmb.applyBackdrop()
 
@@ -281,6 +293,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshLibrary() {
+        val t = L10n.strings(this)
         games = GameLibrary.list(this)
         music = MediaLibrary.list(this, "music")
         videos = MediaLibrary.list(this, "video")
@@ -293,8 +306,8 @@ class MainActivity : ComponentActivity() {
         )
         val gameItems = mutableListOf<XmbItem>()
         gameItems.add(
-            XmbItem("game.import", "Import Game Folder",
-                "Godot .pck / .exe / .zip / .apk / .obb",
+            XmbItem("game.import", t.importGameFolder,
+                t.importGameSub,
                 IconGlyphs.FOLDER_OPEN)
         )
         for (g in games) {
@@ -315,8 +328,8 @@ class MainActivity : ComponentActivity() {
 
         val musicItems = mutableListOf<XmbItem>()
         musicItems.add(
-            XmbItem("music.add", "Add Music",
-                "Copy audio files onto this device",
+            XmbItem("music.add", t.addMusic,
+                t.addMusicSub,
                 IconGlyphs.ADD)
         )
         for (m in music) {
@@ -330,8 +343,8 @@ class MainActivity : ComponentActivity() {
 
         val videoItems = mutableListOf<XmbItem>()
         videoItems.add(
-            XmbItem("video.add", "Add Video",
-                "Copy video files onto this device",
+            XmbItem("video.add", t.addVideo,
+                t.addVideoSub,
                 IconGlyphs.ADD)
         )
         for (v in videos) {
@@ -345,71 +358,72 @@ class MainActivity : ComponentActivity() {
         xmb.setItems(
             CAT_SETTINGS,
             listOf(
-                XmbItem("settings.engine", "Engine Settings",
-                    "Layouts, profiles, overlay look",
+                XmbItem("settings.engine", t.engineSettings,
+                    t.engineSettingsSub,
                     IconGlyphs.SETTINGS),
-                XmbItem("settings.controls", "Custom Controls",
-                    "Design your own on-screen gamepad",
+                XmbItem("settings.controls", t.customControls,
+                    t.customControlsSub,
                     IconGlyphs.TOUCH_APP),
-                XmbItem("settings.update", "Check for Updates",
-                    UpdateChecker.currentVersion(this).let { "Running v$it" },
+                XmbItem("settings.update", t.checkUpdates,
+                    UpdateChecker.currentVersion(this).let { t.runningVersion.format(it) },
                     IconGlyphs.UPDATE),
-                XmbItem("settings.about", "About NativeMorph",
-                    "The engine, the runtimes, the licenses",
+                XmbItem("settings.about", t.about,
+                    t.aboutSub,
                     IconGlyphs.INFO),
             )
         )
 
         val browserItems = mutableListOf<XmbItem>()
         browserItems.add(
-            XmbItem("browser.play", "Play Browser Game",
-                "Open a game site and play it with the on-screen controls",
+            XmbItem("browser.play", t.playBrowserGame,
+                t.playBrowserGameSub,
                 IconGlyphs.GLOBE)
         )
         val home = Prefs.browserHome(this)
         if (home.isNotEmpty()) {
             browserItems.add(
-                XmbItem("browser.home", "Last Site", home.take(48),
+                XmbItem("browser.home", t.lastSite, home.take(48),
                     IconGlyphs.SCHEDULE)
             )
         }
         xmb.setItems(CAT_BROWSER, browserItems)
 
-        // the two machines: their items describe what is already on the phone
         val winInstalled = EnvPacks.isInstalled(this, EnvPacks.ENV_WINDOWS)
         val winDisk = EnvPacks.windowsDisk(this)
-        val winItems = mutableListOf(
-            XmbItem(
-                "windows.start", "Windows 7",
-                when {
-                    EnvRuntime.isRunning(EnvPacks.ENV_WINDOWS) -> "Running - tap to open"
-                    !winInstalled -> "Not set up - downloads on first start"
-                    winDisk == null -> "Ready - needs the Windows disk"
-                    else -> "Ready (${Prefs.envRamMb(this, EnvPacks.ENV_WINDOWS)} MB RAM)"
-                },
-                IconGlyphs.DESKTOP_WINDOWS,
-            )
-        )
-        if (winInstalled) {
-            winItems.add(
+        if (Prefs.showWindows(this)) {
+            val winItems = mutableListOf(
                 XmbItem(
-                    "windows.files", "Machine Files",
-                    EnvPacks.human(EnvPacks.installedSize(this, EnvPacks.ENV_WINDOWS)) +
-                        " on this phone",
-                    IconGlyphs.FOLDER_OPEN,
+                    "windows.start", t.windows7,
+                    when {
+                        EnvRuntime.isRunning(EnvPacks.ENV_WINDOWS) -> t.windowsRunning
+                        !winInstalled -> t.windowsNotSetUp
+                        winDisk == null -> t.windowsReadyDisk
+                        else -> t.windowsReady.format(Prefs.envRamMb(this, EnvPacks.ENV_WINDOWS))
+                    },
+                    IconGlyphs.DESKTOP_WINDOWS,
                 )
             )
+            if (winInstalled) {
+                winItems.add(
+                    XmbItem(
+                        "windows.files", t.machineFiles,
+                        EnvPacks.human(EnvPacks.installedSize(this, EnvPacks.ENV_WINDOWS)) +
+                            " " + t.onThisPhone,
+                        IconGlyphs.FOLDER_OPEN,
+                    )
+                )
+            }
+            xmb.setItems(CAT_WINDOWS, winItems)
         }
-        xmb.setItems(CAT_WINDOWS, winItems)
 
         val linuxInstalled = EnvPacks.isInstalled(this, EnvPacks.ENV_LINUX)
         val linuxItems = mutableListOf(
             XmbItem(
-                "linux.start", "Linux Desktop",
+                "linux.start", t.linuxDesktop,
                 when {
-                    EnvRuntime.isRunning(EnvPacks.ENV_LINUX) -> "Running - tap to open"
-                    !linuxInstalled -> "Not set up - downloads on first start"
-                    else -> "Debian + XFCE, ready"
+                    EnvRuntime.isRunning(EnvPacks.ENV_LINUX) -> t.linuxRunning
+                    !linuxInstalled -> t.linuxNotSetUp
+                    else -> t.linuxReady
                 },
                 IconGlyphs.TERMINAL,
             )
@@ -417,9 +431,9 @@ class MainActivity : ComponentActivity() {
         if (linuxInstalled) {
             linuxItems.add(
                 XmbItem(
-                    "linux.files", "Machine Files",
+                    "linux.files", t.machineFiles,
                     EnvPacks.human(EnvPacks.installedSize(this, EnvPacks.ENV_LINUX)) +
-                        " on this phone",
+                        " " + t.onThisPhone,
                     IconGlyphs.FOLDER_OPEN,
                 )
             )

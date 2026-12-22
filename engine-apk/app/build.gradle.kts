@@ -12,8 +12,8 @@ android {
         applicationId = "com.nativemorph.engine"
         minSdk = 24
         targetSdk = 28
-        versionCode = 23
-        versionName = "0.0.15"
+        versionCode = 24
+        versionName = "0.0.16"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

@@ -76,6 +76,10 @@ android {
     }
 }
 
+tasks.matching { it.name == "extractReleaseNativeSymbolTables" }.configureEach {
+    enabled = false
+}
+
 dependencies {
     implementation(files("../libs/godot-lib-4.7.2-release.aar"))
 

@@ -12,11 +12,8 @@ android {
         applicationId = "com.nativemorph.engine"
         minSdk = 24
         targetSdk = 28
-        versionCode = 24
-        versionName = "0.0.16"
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        versionCode = 25
+        versionName = "0.0.17"
     }
 
     signingConfigs {
@@ -67,6 +64,15 @@ android {
     lint {
         abortOnError = false
         checkReleaseBuilds = false
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
     }
 }
 

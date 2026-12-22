@@ -373,14 +373,23 @@ object EnvRuntime {
         // a broken half-written install from an older app version would keep
         // the machine without a working browser forever - it goes first
         File(rootfs, "usr/bin/netsurf-gtk").delete()
-        for (name in listOf("nm-extra-web.tar", "nm-extra-web.tar.gz")) {
+        for (name in listOf(
+                 "nm-extra-web.tar", "nm-extra-web.tar.gz",
+                 "nm-extra-web-a64.tar", "nm-extra-web-a64.tar.gz",
+                 "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
+             )) {
             try {
                 ctx.assets.open(name).use { inp ->
                     EnvPacks.untar(inp, rootfs, null, { false }, name.endsWith(".gz"))
                 }
             } catch (e: Exception) {
             }
-            if (browserLooksIntact(rootfs)) {
+            if (epiphanyIntact(rootfs)) {
+                File(rootfs, "usr/bin/epiphany").setExecutable(true, false)
+                File(rootfs, "usr/bin/epiphany-browser").setExecutable(true, false)
+                return
+            }
+            if (netsurfIntact(rootfs)) {
                 File(rootfs, "usr/bin/netsurf-gtk").setExecutable(true, false)
                 return
             }
@@ -391,6 +400,24 @@ object EnvRuntime {
     /** The browser counts as present only with the program, its data files
      *  and both launcher entries in place. */
     private fun browserLooksIntact(rootfs: File): Boolean {
+        if (epiphanyIntact(rootfs) || netsurfIntact(rootfs)) return true
+        return false
+    }
+
+    private fun epiphanyIntact(rootfs: File): Boolean {
+        val bin = File(rootfs, "usr/bin/epiphany-browser")
+        if (!bin.isFile || bin.length() < 100_000) return false
+        if (!File(rootfs, "usr/lib/aarch64-linux-gnu/libwebkit2gtk-4.1.so.0").isFile &&
+            !File(rootfs, "usr/lib/arm-linux-gnueabihf/libwebkit2gtk-4.1.so.0").isFile)
+            return false
+        if (!File(rootfs, "usr/share/applications/org.gnome.Epiphany.desktop").isFile)
+            return false
+        if (!File(rootfs, "usr/local/share/nm/desktop-entries/web-browser.desktop").isFile)
+            return false
+        return true
+    }
+
+    private fun netsurfIntact(rootfs: File): Boolean {
         val bin = File(rootfs, "usr/bin/netsurf-gtk")
         if (!bin.isFile || bin.length() < 1_000_000) return false
         if (!File(rootfs, "usr/share/netsurf/Messages").isFile) return false

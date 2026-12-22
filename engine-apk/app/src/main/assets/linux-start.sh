@@ -28,7 +28,11 @@ fi
 cp -a /usr/local/share/nm/desktop-entries/. /root/Desktop/ 2>/dev/null
 mkdir -p /root/.config/xfce4 2>/dev/null
 if ! grep -q "WebBrowser=" /root/.config/xfce4/helpers.rc 2>/dev/null; then
-  echo "WebBrowser=netsurf-gtk" >> /root/.config/xfce4/helpers.rc 2>/dev/null
+  if [ -x /usr/bin/epiphany-browser ]; then
+    echo "WebBrowser=epiphany-browser" >> /root/.config/xfce4/helpers.rc 2>/dev/null
+  else
+    echo "WebBrowser=netsurf-gtk" >> /root/.config/xfce4/helpers.rc 2>/dev/null
+  fi
 fi
 
 vnc_up() {

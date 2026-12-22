@@ -3,6 +3,7 @@ package com.nativemorph.engine.overlay
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.view.inputmethod.EditorInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -10,7 +11,10 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
+import android.widget.EditText
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -73,6 +77,10 @@ class ControlOverlay @JvmOverloads constructor(
 
     private var quickPanel: LinearLayout? = null
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private var imeField: EditText? = null
+    private var imeButton: TextView? = null
+    private var imeGuard = false
 
     private var fpsPill: FpsHud? = null
     private var frameCount = 0L
@@ -313,6 +321,98 @@ class ControlOverlay @JvmOverloads constructor(
         } catch (e: Exception) {
         }
         super.onDetachedFromWindow()
+    }
+
+    fun setKeyboardButton(on: Boolean) {
+        if (on) {
+            ensureImeViews()
+            imeButton?.visibility = VISIBLE
+        } else {
+            imeButton?.visibility = GONE
+            closeIme()
+        }
+    }
+
+    private fun ensureImeViews() {
+        if (imeButton != null && imeField != null) return
+        val ctx = context
+        if (imeField == null) {
+            imeField = EditText(ctx).apply {
+                alpha = 0.02f
+                setBackgroundColor(0x00000000)
+                textSize = 10f
+                setSingleLine()
+                isFocusableInTouchMode = true
+                imeOptions = EditorInfo.IME_ACTION_DONE
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: Editable?) {
+                        if (imeGuard) return
+                        val text = s?.toString().orEmpty()
+                        if (text.isEmpty()) return
+                        imeGuard = true
+                        inj.commitText(text)
+                        setText("")
+                        imeGuard = false
+                    }
+                })
+                setOnEditorActionListener { _, actionId, _ ->
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        val typed = text.toString()
+                        if (typed.isNotEmpty()) {
+                            imeGuard = true
+                            inj.commitText(typed)
+                            setText("")
+                            imeGuard = false
+                        }
+                        inj.key(66, true)
+                        inj.key(66, false)
+                        closeIme()
+                        true
+                    } else false
+                }
+            }
+            addView(
+                imeField,
+                LayoutParams(Ui.dp(1f), Ui.dp(1f)).apply {
+                    gravity = Gravity.BOTTOM or Gravity.START
+                },
+            )
+        }
+        if (imeButton == null) {
+            imeButton = Icons.icon(
+                ctx, IconGlyphs.KEYBOARD, 18f, 0xFFFFFFFF.toInt(),
+            ).apply {
+                val pad = Ui.dp(9f)
+                setPadding(pad, pad, pad, pad)
+                background = GradientDrawable().apply {
+                    setColor(0xCC141926.toInt())
+                    shape = GradientDrawable.OVAL
+                    setStroke(1, 0x666C4DFF.toInt())
+                }
+                setOnClickListener { openIme() }
+            }
+            addView(
+                imeButton,
+                LayoutParams(Ui.dp(38f), Ui.dp(38f)).apply {
+                    gravity = Gravity.BOTTOM or Gravity.END
+                    rightMargin = Ui.dp(14f)
+                    bottomMargin = Ui.dp(46f)
+                },
+            )
+            imeButton?.visibility = GONE
+        }
+    }
+
+    private fun openIme() {
+        ensureImeViews()
+        inj.showSoftwareKeyboard(imeField ?: return)
+    }
+
+    private fun closeIme() {
+        val field = imeField ?: return
+        inj.hideSoftwareKeyboard(field)
     }
 
     private fun setLayoutLive(id: String) {
@@ -811,6 +911,10 @@ class ControlOverlay @JvmOverloads constructor(
 
         panel.addView(switchRow("Mouse cursor", mouseMode) { on ->
             setMouseMode(on)
+        })
+
+        panel.addView(switchRow("Keyboard button", imeButton?.visibility == VISIBLE) { on ->
+            setKeyboardButton(on)
         })
 
         if (engineFlavor == 2 && webKeyMode) {

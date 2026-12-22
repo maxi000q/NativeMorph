@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -502,7 +503,16 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (g.engineMajor == 3) Game3Activity.launch(this, g.id)
-        else GameActivity.launch(this, g.id)
+        else if ("arm64-v8a" in Build.SUPPORTED_ABIS) GameActivity.launch(this, g.id)
+        else {
+            NmDialog(this)
+                .title("Godot 4 games need a 64-bit phone")
+                .message(
+                    "This build runs Godot 4.7 games only on arm64 devices. " +
+                    "Godot 3 games, the browser and the machines work on 32-bit.")
+                .positive("OK")
+                .show()
+        }
     }
 
     private fun applyFpsCap(g: GameMeta, cap: Int) {

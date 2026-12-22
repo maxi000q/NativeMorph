@@ -55,6 +55,81 @@ open class GameInputInjector(private val activity: Activity) {
         return activity.dispatchKeyEvent(ev)
     }
 
+    open fun commitText(text: String) {
+        val t = target
+        var lastCode = KeyEvent.KEYCODE_UNKNOWN
+        for (i in text.indices) {
+            val ch = text[i]
+            if (ch == '\r' || ch == '\n') continue
+            val code = when (ch) {
+                ' ' -> KeyEvent.KEYCODE_SPACE
+                '.' -> KeyEvent.KEYCODE_PERIOD
+                ',' -> KeyEvent.KEYCODE_COMMA
+                '-' -> KeyEvent.KEYCODE_MINUS
+                '=' -> KeyEvent.KEYCODE_EQUALS
+                '/' -> KeyEvent.KEYCODE_SLASH
+                '\\' -> KeyEvent.KEYCODE_BACKSLASH
+                ';' -> KeyEvent.KEYCODE_SEMICOLON
+                '\'' -> KeyEvent.KEYCODE_APOSTROPHE
+                '`' -> KeyEvent.KEYCODE_GRAVE
+                '[' -> KeyEvent.KEYCODE_LEFT_BRACKET
+                ']' -> KeyEvent.KEYCODE_RIGHT_BRACKET
+                '\t' -> KeyEvent.KEYCODE_TAB
+                else -> KeyEvent.KEYCODE_UNKNOWN
+            }
+            if (code != KeyEvent.KEYCODE_UNKNOWN) {
+                sendPair(t, code, 0, ch)
+                lastCode = code
+                continue
+            }
+            val lower = ch.lowercaseChar()
+            val letter = when (lower) {
+                in 'a'..'z' -> KeyEvent.KEYCODE_A + (lower - 'a')
+                in '0'..'9' -> KeyEvent.KEYCODE_0 + (lower - '0')
+                else -> KeyEvent.KEYCODE_UNKNOWN
+            }
+            if (letter == KeyEvent.KEYCODE_UNKNOWN) continue
+            sendPair(t, letter, if (ch.isLowerCase()) 0 else KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON, ch)
+            lastCode = letter
+        }
+        if (lastCode != KeyEvent.KEYCODE_UNKNOWN && t == null) return
+    }
+
+    private fun sendPair(t: View?, code: Int, meta: Int, ch: Char? = null) {
+        val now = SystemClock.uptimeMillis()
+        val downTime = downTimes.getOrPut(code) { now }
+        val down = KeyEvent(
+            downTime, now, KeyEvent.ACTION_DOWN, code, 0, meta, 0, 0,
+            InputDevice.SOURCE_KEYBOARD, ch?.code ?: 0,
+        )
+        val up = KeyEvent(
+            downTime, now, KeyEvent.ACTION_UP, code, 0, meta, 0, 0,
+            InputDevice.SOURCE_KEYBOARD, ch?.code ?: 0,
+        )
+        if (t != null) {
+            t.dispatchKeyEvent(down)
+            t.dispatchKeyEvent(up)
+        } else {
+            activity.dispatchKeyEvent(down)
+            activity.dispatchKeyEvent(up)
+        }
+        downTimes.remove(code)
+    }
+
+    fun showSoftwareKeyboard(field: View) {
+        field.requestFocus()
+        val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+            as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(field, 0)
+    }
+
+    fun hideSoftwareKeyboard(field: View) {
+        val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+            as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(field.windowToken, 0)
+        field.clearFocus()
+    }
+
     fun forwardToGame(ev: MotionEvent): Boolean {
         val t = target
         return if (t != null) t.dispatchTouchEvent(ev) else false

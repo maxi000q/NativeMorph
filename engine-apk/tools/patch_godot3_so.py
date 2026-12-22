@@ -17,7 +17,10 @@ def main():
 
     if src.endswith(".apk"):
         zf = zipfile.ZipFile(src)
-        data = bytearray(zf.read("lib/arm64-v8a/libgodot_android.so"))
+        if os.path.dirname(dst).endswith("armeabi-v7a"):
+            data = bytearray(zf.read("lib/armeabi-v7a/libgodot_android.so"))
+        else:
+            data = bytearray(zf.read("lib/arm64-v8a/libgodot_android.so"))
     else:
         data = bytearray(open(src, "rb").read())
 

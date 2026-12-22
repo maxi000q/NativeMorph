@@ -5,7 +5,7 @@
 **Run your Godot PC games natively on Android — one engine APK.**
 **No emulation. No streaming. No uploads.**
 
-[![Release](https://img.shields.io/badge/release-v0.0.16-8b5cf6)](https://github.com/maxi000q/NativeMorph/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.17-8b5cf6)](https://github.com/maxi000q/NativeMorph/releases)
 [![Platform](https://img.shields.io/badge/platform-Android%20(arm64)-3ddc84)](https://github.com/maxi000q/NativeMorph)
 [![Discord](https://img.shields.io/badge/Discord-join%20us-5865F2)](https://discord.gg/aKUdB2xQGz)
 

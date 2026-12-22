@@ -1130,7 +1130,7 @@ class EnvActivity : ComponentActivity() {
         textSize = 10f
         setSingleLine()
         isFocusableInTouchMode = true
-        imeOptions = EditorInfo.IME_ACTION_NONE
+        imeOptions = EditorInfo.IME_ACTION_DONE
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -1162,9 +1162,31 @@ class EnvActivity : ComponentActivity() {
                 imeGuard = false
             }
         })
-        setOnEditorActionListener { _, _, _ ->
-            sendKeyTap(KeyEvent.KEYCODE_ENTER, 0)
-            true
+        setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                val typed = text.toString()
+                if (typed.isNotEmpty()) {
+                    for (ch in typed) {
+                        val js = jsChar(ch)
+                        if (js.isNotEmpty()) {
+                            web.evaluateJavascript(
+                                "window.__nmText && window.__nmText($js);",
+                                null,
+                            )
+                        }
+                    }
+                    imeGuard = true
+                    setText(" ")
+                    setSelection(1)
+                    imeGuard = false
+                }
+                sendKeyTap(KeyEvent.KEYCODE_ENTER, 0)
+                hideIme()
+                true
+            } else {
+                sendKeyTap(KeyEvent.KEYCODE_ENTER, 0)
+                true
+            }
         }
         imeGuard = true
         setText(" ")

@@ -27,6 +27,8 @@ if [ ! -f tools/dl/android_release.apk ]; then
 fi
 python3 tools/patch_godot3_so.py tools/dl/android_release.apk \
   app/src/main/jniLibs/arm64-v8a/libgodot3x_droid.so
+python3 tools/patch_godot3_so.py tools/dl/android_release.apk \
+  app/src/main/jniLibs/armeabi-v7a/libgodot3x_droid.so
 
 echo "Done. Build with:"
 echo "  ANDROID_HOME=<sdk> JAVA_HOME=<jdk17+> gradle assembleRelease"

@@ -441,6 +441,22 @@ class ControlOverlay @JvmOverloads constructor(
             }
         }
 
+        // the keyboard button lives above the game surface and would never
+        // receive its click: the dispatcher below eats every touch before
+        // the button sees one, so a press over the button is handed to the
+        // normal view dispatch instead of the game stream
+        val kb = imeButton
+        if (kb != null && kb.visibility == VISIBLE) {
+            kb.getLocationInWindow(tmpLoc)
+            val l = tmpLoc[0] - Ui.dp(10f)
+            val t = tmpLoc[1] - Ui.dp(10f)
+            val r = tmpLoc[0] + kb.width + Ui.dp(10f)
+            val b = tmpLoc[1] + kb.height + Ui.dp(10f)
+            if (ev.rawX >= l && ev.rawX <= r && ev.rawY >= t && ev.rawY <= b) {
+                return super.dispatchTouchEvent(ev)
+            }
+        }
+
         handleTouches(ev)
         val stripClaimed = HashSet<Int>(handlePtrs.keys)
         val lv = layoutView

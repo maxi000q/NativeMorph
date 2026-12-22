@@ -365,19 +365,30 @@ object EnvRuntime {
         }
     }
 
-    /** The desktop ships without any browser; NetSurf is small and every
-     *  library it needs is already inside the machine. The packer may store
+    /** The desktop ships without any browser; Epiphany + WebKit2GTK are
+     *  bundled per architecture as tar.gz payloads. The packer may store
      *  the payload as tar or tar.gz, both are accepted. */
     private fun installWebBrowser(ctx: Context, rootfs: File, log: (String) -> Unit) {
         if (browserLooksIntact(rootfs)) return
         // a broken half-written install from an older app version would keep
-        // the machine without a working browser forever - it goes first
-        File(rootfs, "usr/bin/netsurf-gtk").delete()
-        for (name in listOf(
-                 "nm-extra-web.tar", "nm-extra-web.tar.gz",
-                 "nm-extra-web-a64.tar", "nm-extra-web-a64.tar.gz",
-                 "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
-             )) {
+        // the machine without a working browser forever: the wrong-arch
+        // launcher from the v0.0.17 payload is exactly that, so every file
+        // the browser consists of is wiped before trying again
+        wipeBrowser(rootfs)
+        // payloads are per-ABI; feeding a 32-bit payload to an arm64 machine
+        // (or the reverse) is the "browser not found" bug, so the payload
+        // matching the running ABI goes first and the other one is never
+        // unpacked on top of it
+        val is64 = is64BitAbi()
+        val ordered = if (is64) listOf(
+            "nm-extra-web-a64.tar", "nm-extra-web-a64.tar.gz",
+            "nm-extra-web.tar", "nm-extra-web.tar.gz",
+            "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
+        ) else listOf(
+            "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
+            "nm-extra-web.tar", "nm-extra-web.tar.gz",
+        )
+        for (name in ordered) {
             try {
                 ctx.assets.open(name).use { inp ->
                     EnvPacks.untar(inp, rootfs, null, { false }, name.endsWith(".gz"))
@@ -387,26 +398,72 @@ object EnvRuntime {
             if (epiphanyIntact(rootfs)) {
                 File(rootfs, "usr/bin/epiphany").setExecutable(true, false)
                 File(rootfs, "usr/bin/epiphany-browser").setExecutable(true, false)
+                log("web browser installed ($name)")
                 return
             }
-            if (netsurfIntact(rootfs)) {
-                File(rootfs, "usr/bin/netsurf-gtk").setExecutable(true, false)
-                return
-            }
+            // nothing matched: remove the unusable attempt before the next
+            // payload, or its files would satisfy the next check by accident
+            wipeBrowser(rootfs)
         }
         log("the web browser could not be unpacked from the app")
     }
 
-    /** The browser counts as present only with the program, its data files
-     *  and both launcher entries in place. */
+    private fun is64BitAbi(): Boolean =
+        try {
+            android.os.Build.SUPPORTED_ABIS.isNotEmpty() &&
+                android.os.Build.SUPPORTED_ABIS[0].contains("64")
+        } catch (e: Exception) {
+            true
+        }
+
+    /** Removes every file the browser install consists of, so a failed or
+     *  wrong-architecture attempt cannot leave half a browser behind. */
+    private fun wipeBrowser(rootfs: File) {
+        File(rootfs, "usr/bin/netsurf-gtk").delete()
+        File(rootfs, "usr/bin/epiphany").delete()
+        File(rootfs, "usr/bin/epiphany-browser").delete()
+        File(rootfs, "usr/share/applications/org.gnome.Epiphany.desktop").delete()
+        File(rootfs, "usr/local/share/nm/desktop-entries/web-browser.desktop").delete()
+        for (dir in listOf(
+            "usr/lib/aarch64-linux-gnu/epiphany-browser",
+            "usr/lib/arm-linux-gnueabihf/epiphany-browser",
+            "usr/libexec/epiphany-browser",
+        )) {
+            File(rootfs, dir).deleteRecursively()
+        }
+        for (dir in listOf(
+            "usr/lib/aarch64-linux-gnu/webkit2gtk-4.1",
+            "usr/lib/arm-linux-gnueabihf/webkit2gtk-4.1",
+        )) {
+            File(rootfs, dir).deleteRecursively()
+        }
+        for (lib in listOf(
+            "usr/lib/aarch64-linux-gnu/libwebkit2gtk-4.1.so.0",
+            "usr/lib/aarch64-linux-gnu/libjavascriptcoregtk-4.1.so.0",
+            "usr/lib/aarch64-linux-gnu/libsoup-3.0.so.0",
+            "usr/lib/arm-linux-gnueabihf/libwebkit2gtk-4.1.so.0",
+            "usr/lib/arm-linux-gnueabihf/libjavascriptcoregtk-4.1.so.0",
+            "usr/lib/arm-linux-gnueabihf/libsoup-3.0.so.0",
+        )) {
+            // the .so.0 files are usually symlinks or copies; both go away
+            val f = File(rootfs, lib)
+            f.delete()
+            File(rootfs, "$lib.19.9").delete()
+        }
+    }
+
+    /** The browser counts as present only with the real program binary of
+     *  the right architecture, its data files and both launcher entries. */
     private fun browserLooksIntact(rootfs: File): Boolean {
         if (epiphanyIntact(rootfs) || netsurfIntact(rootfs)) return true
         return false
     }
 
     private fun epiphanyIntact(rootfs: File): Boolean {
-        val bin = File(rootfs, "usr/bin/epiphany-browser")
+        // the wrapper is 31 bytes; the check must be on the real binary
+        val bin = File(rootfs, "usr/bin/epiphany")
         if (!bin.isFile || bin.length() < 100_000) return false
+        if (!elfMatchesMachine(bin, rootfs)) return false
         if (!File(rootfs, "usr/lib/aarch64-linux-gnu/libwebkit2gtk-4.1.so.0").isFile &&
             !File(rootfs, "usr/lib/arm-linux-gnueabihf/libwebkit2gtk-4.1.so.0").isFile)
             return false
@@ -415,6 +472,48 @@ object EnvRuntime {
         if (!File(rootfs, "usr/local/share/nm/desktop-entries/web-browser.desktop").isFile)
             return false
         return true
+    }
+
+    /** True when the ELF at `f` is built for the machine's own ABI. A 32-bit
+     *  launcher on an arm64 phone (the v0.0.17 payload) reports "not found"
+     *  at exec time; catching it here makes the installer try again instead
+     *  of trusting a broken file. */
+    private fun elfMatchesMachine(f: File, rootfs: File): Boolean {
+        return try {
+            val head = ByteArray(20)
+            java.io.FileInputStream(f).use { ins ->
+                var off = 0
+                while (off < 20) {
+                    val n = ins.read(head, off, 20 - off)
+                    if (n < 0) break
+                    off += n
+                }
+            }
+            if (head.size < 20) return false
+            if (head[0] != 0x7f.toByte() || head[1] != 'E'.code.toByte() ||
+                head[2] != 'L'.code.toByte() || head[3] != 'F'.code.toByte()
+            ) return true  // not an ELF: let the other checks decide
+            val bigEndian = head[5] == 2.toByte()
+            // aarch64 = 183, arm = 40 (from the ELF spec)
+            val machine: Int = if (bigEndian) {
+                (head[18].toInt() and 0xff) shl 8 or (head[19].toInt() and 0xff)
+            } else {
+                (head[18].toInt() and 0xff) or ((head[19].toInt() and 0xff) shl 8)
+            }
+            val class64 = head[4] == 2.toByte()
+            val want: Int = if (is64BitAbi()) {
+                if (class64) 183 else 40  // a64 phones accept both payloads
+            } else {
+                40
+            }
+            if (is64BitAbi()) {
+                machine == 183 || machine == 40 && !class64
+            } else {
+                machine == 40
+            }
+        } catch (e: Exception) {
+            false
+        }
     }
 
     private fun netsurfIntact(rootfs: File): Boolean {

@@ -1097,10 +1097,16 @@ class EnvActivity : ComponentActivity() {
             }
             setOnClickListener {
                 XmbSounds.move()
-                if (keyboardsOpen()) closeKeyboards()
-                else if (Prefs.envKeyboardMode(this@EnvActivity, envId) == "ime")
-                    openPhoneKeyboard()
-                else openAppKeyboard()
+                when {
+                    // a third state so the phone keyboard is not a dead end:
+                    // first press closes it back into the built-in one, and
+                    // only a press with nothing open dismisses everything
+                    imeInput?.hasFocus() == true -> openAppKeyboard()
+                    keyboard?.visibility == View.VISIBLE -> closeKeyboards()
+                    Prefs.envKeyboardMode(this@EnvActivity, envId) == "ime" ->
+                        openPhoneKeyboard()
+                    else -> openAppKeyboard()
+                }
             }
         }
         root.addView(
@@ -1146,15 +1152,23 @@ class EnvActivity : ComponentActivity() {
                     sendKeyHold(KeyEvent.KEYCODE_DEL, true, 0)
                     sendKeyHold(KeyEvent.KEYCODE_DEL, false, 0)
                 } else {
-                    for (ch in e.toString()) {
-                        if (ch == ' ') continue
-                        val js = jsChar(ch)
-                        if (js.isNotEmpty()) {
-                            web.evaluateJavascript(
-                                "window.__nmText && window.__nmText($js);",
-                                null,
-                            )
+                    // the leading sentinel is the field's bookkeeping, not
+                    // player input; every other character goes through,
+                    // spaces included (dropping them glued words together
+                    // on the machine, which is why they now flush here)
+                    var i = 0
+                    while (i < e.length) {
+                        val ch = e[i]
+                        if (ch != ' ' || i > 0) {
+                            val js = jsChar(ch)
+                            if (js.isNotEmpty()) {
+                                web.evaluateJavascript(
+                                    "window.__nmText && window.__nmText($js);",
+                                    null,
+                                )
+                            }
                         }
+                        i++
                     }
                 }
                 setText(" ")
@@ -1199,7 +1213,12 @@ class EnvActivity : ComponentActivity() {
         '\r' -> ""
         '\\' -> "'\\\\'"
         '\'' -> "'\\''"
-        else -> "'$ch'"
+        else -> {
+            // any character outside a JS single-quoted string must not
+            // break out of it; escape what JS escapes and skip the rest
+            val safe = ch.code in 0x20..0x7e || ch.isLetterOrDigit() || ch.isWhitespace()
+            if (safe) "'$ch'" else ""
+        }
     }
 
     private fun sendKeyTap(code: Int, meta: Int) {
@@ -1222,6 +1241,7 @@ class EnvActivity : ComponentActivity() {
         hideIme()
         imeInput?.visibility = View.GONE
         keyboard?.visibility = View.VISIBLE
+        keyboard?.resetModifiers()
     }
 
     private fun openPhoneKeyboard() {
@@ -1230,8 +1250,12 @@ class EnvActivity : ComponentActivity() {
         val field = imeInput ?: return
         field.visibility = View.VISIBLE
         field.requestFocus()
+        // the field works with a sentinel space: clearing to "" would look
+        // like a backspace press to the watcher, so the reset goes through
+        // the same guard
         imeGuard = true
-        field.setText("")
+        field.setText(" ")
+        field.setSelection(1)
         imeGuard = false
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(field, 0)

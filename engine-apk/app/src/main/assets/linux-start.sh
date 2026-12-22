@@ -27,11 +27,19 @@ fi
 # app updates as well
 cp -a /usr/local/share/nm/desktop-entries/. /root/Desktop/ 2>/dev/null
 mkdir -p /root/.config/xfce4 2>/dev/null
-if ! grep -q "WebBrowser=" /root/.config/xfce4/helpers.rc 2>/dev/null; then
-  if [ -x /usr/bin/epiphany-browser ]; then
-    echo "WebBrowser=epiphany-browser" >> /root/.config/xfce4/helpers.rc 2>/dev/null
+# the desktop's "Web Browser" helper: point it at epiphany whenever the real
+# binary is in place, and fix a stale entry written by an older app whose
+# payload was broken (a dead launcher here means every "open in browser"
+# click on the desktop fails silently)
+if [ -x /usr/bin/epiphany ] && [ -x /usr/bin/epiphany-browser ]; then
+  if grep -q "WebBrowser=" /root/.config/xfce4/helpers.rc 2>/dev/null; then
+    sed -i "s/^WebBrowser=.*/WebBrowser=epiphany-browser/" /root/.config/xfce4/helpers.rc 2>/dev/null
   else
-    echo "WebBrowser=netsurf-gtk" >> /root/.config/xfce4/helpers.rc 2>/dev/null
+    echo "WebBrowser=epiphany-browser" >> /root/.config/xfce4/helpers.rc 2>/dev/null
+  fi
+else
+  if ! grep -q "WebBrowser=" /root/.config/xfce4/helpers.rc 2>/dev/null; then
+    echo "WebBrowser=epiphany-browser" >> /root/.config/xfce4/helpers.rc 2>/dev/null
   fi
 fi
 

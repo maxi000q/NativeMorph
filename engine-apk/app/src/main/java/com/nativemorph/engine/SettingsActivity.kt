@@ -471,6 +471,11 @@ class SettingsActivity : ComponentActivity() {
             t.recordAudioDesc,
             Prefs.recordAudio(this),
         ) { Prefs.setRecordAudio(this, it) })
+        c3.addView(switchRow(
+            t.recordMic,
+            t.recordMicDesc,
+            Prefs.recordMic(this),
+        ) { Prefs.setRecordMic(this, it) })
         body.addView(c3)
     }
 

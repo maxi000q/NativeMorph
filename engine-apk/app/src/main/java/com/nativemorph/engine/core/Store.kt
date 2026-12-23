@@ -174,6 +174,12 @@ object Prefs {
     fun setRecordAudio(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("record_audio", v).apply()
 
+    fun recordMic(ctx: Context): Boolean =
+        sp(ctx).getBoolean("record_mic", false)
+
+    fun setRecordMic(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean("record_mic", v).apply()
+
     fun bootPlayed(ctx: Context): Boolean = sp(ctx).getBoolean("boot_played", false)
 
     fun setBootPlayed(ctx: Context) =

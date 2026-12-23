@@ -6,15 +6,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -267,7 +264,7 @@ class GameRecorder(private val activity: Activity) {
     val hud = InputHud()
     var hudEnabled = true
     var audioEnabled = true
-    var projection: MediaProjection? = null
+    var micEnabled = false
     var onSaved: ((File) -> Unit)? = null
     var onFailed: (() -> Unit)? = null
     var hidePlayerHud: (() -> Unit)? = null
@@ -288,14 +285,15 @@ class GameRecorder(private val activity: Activity) {
     private val stopped = AtomicBoolean(false)
     private var basePts = -1L
 
-    private var audioRecord: AudioRecord? = null
+    private var tapReader: NmAudioTap.Reader? = null
+    private var micRecord: AudioRecord? = null
     private var audioCodec: MediaCodec? = null
     private var audioThread: Thread? = null
     private var audioTrack = -1
     private var audioFormatOk = false
     private var audioBasePts = -1L
-    private var audioBaseRealtime = 0L
-    private var sampleRate = 44100
+    private var sampleRate = NmAudioTap.SAMPLE_RATE
+    private var audioFramesRead = 0L
 
     fun start(): Boolean {
         if (!supported()) {
@@ -354,7 +352,11 @@ class GameRecorder(private val activity: Activity) {
             hud.clear()
             running.set(true)
 
-            if (audioEnabled) startAudio()
+            if (audioEnabled) {
+                NmAudioTap.reset()
+                NmAudioTap.start()
+            }
+            startAudioIfWanted()
 
             thread = HandlerThread("nm-recorder").also { it.start() }
             ioHandler = Handler(thread!!.looper)
@@ -372,34 +374,40 @@ class GameRecorder(private val activity: Activity) {
 
     private fun even(v: Int): Int = if (v % 2 == 0) v else v - 1
 
+    private fun startAudioIfWanted() {
+        if (!audioEnabled && !micEnabled) return
+        if (!audioEnabled) {
+            tapReader = null
+        }
+        startAudio()
+    }
+
     private fun startAudio() {
-        if (Build.VERSION.SDK_INT < 29) return
-        val proj = projection ?: return
         try {
-            sampleRate = 44100
-            val minBuf = AudioRecord.getMinBufferSize(
-                sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT,
-            )
-            if (minBuf <= 0) return
-            val captureConfig = AudioPlaybackCaptureConfiguration.Builder(proj)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                .build()
-            val rec = AudioRecord.Builder()
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                        .build(),
+            sampleRate = NmAudioTap.SAMPLE_RATE
+            tapReader = NmAudioTap.newReader()
+            if (micEnabled) {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_STEREO,
+                    AudioFormat.ENCODING_PCM_16BIT,
                 )
-                .setBufferSizeInBytes(minBuf * 4)
-                .setAudioPlaybackCaptureConfig(captureConfig)
-                .build()
-            if (rec.state != AudioRecord.STATE_INITIALIZED) {
-                rec.release()
-                return
+                if (minBuf > 0) {
+                    micRecord = AudioRecord(
+                        android.media.MediaRecorder.AudioSource.MIC,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_STEREO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minBuf * 4,
+                    )
+                    if (micRecord?.state != AudioRecord.STATE_INITIALIZED) {
+                        try {
+                            micRecord?.release()
+                        } catch (e: Exception) {
+                        }
+                        micRecord = null
+                    }
+                }
             }
             audioFormat = MediaFormat.createAudioFormat(
                 MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 2,
@@ -409,15 +417,13 @@ class GameRecorder(private val activity: Activity) {
                     MediaCodecInfo.CodecProfileLevel.AACObjectLC,
                 )
                 setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, minBuf * 2)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536)
             }
             val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
             enc.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             enc.start()
-            audioRecord = rec
             audioCodec = enc
-            rec.startRecording()
-            audioBaseRealtime = SystemClock.elapsedRealtime()
+            micRecord?.startRecording()
             audioThread = Thread(AudioLoop(), "nm-rec-audio").apply { start() }
         } catch (e: Exception) {
             stopAudio()
@@ -428,32 +434,61 @@ class GameRecorder(private val activity: Activity) {
 
     private inner class AudioLoop : Runnable {
         override fun run() {
-            val rec = audioRecord ?: return
             val enc = audioCodec ?: return
+            val reader = tapReader
+            val mic = micRecord
             val info = MediaCodec.BufferInfo()
-            val bytesPerFrame = 4
+            val chunk = ShortArray(NmAudioTap.SAMPLE_RATE / 10 * NmAudioTap.CHANNELS)
+            val micBuf = if (mic != null) ShortArray(chunk.size) else null
+            var idleSpins = 0
             while (!stopped.get()) {
                 try {
+                    var gotFrames = 0
                     val inIdx = enc.dequeueInputBuffer(10_000)
                     if (inIdx >= 0) {
                         val inBuf = enc.getInputBuffer(inIdx)!!
                         inBuf.clear()
-                        val n = rec.read(inBuf, inBuf.capacity())
-                        if (n > 0) {
-                            val pts = audioPts(n)
+                        var frames = 0
+                        if (reader != null) {
+                            frames = reader.read(chunk, chunk.size / NmAudioTap.CHANNELS)
+                            if (frames > 0) {
+                                val shorts = frames * NmAudioTap.CHANNELS
+                                for (i in 0 until shorts) {
+                                    inBuf.putShort(chunk[i])
+                                }
+                                audioFramesRead += frames
+                                gotFrames += frames
+                            }
+                        }
+                        if (frames == 0 && micBuf != null && mic != null) {
+                            val n = mic.read(micBuf, 0, micBuf.size)
+                            if (n > 0) {
+                                for (i in 0 until n) {
+                                    inBuf.putShort(micBuf[i])
+                                }
+                                val f = n / NmAudioTap.CHANNELS
+                                audioFramesRead += f
+                                gotFrames += f
+                            }
+                        }
+                        if (gotFrames > 0) {
+                            val pts = (audioFramesRead * 1_000_000L) / sampleRate
                             enc.queueInputBuffer(
-                                inIdx, 0, n,
-                                pts / 1000,
-                                if (stopped.get()) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0,
-                            )
-                            audioFramesRead += n / bytesPerFrame
-                        } else {
-                            enc.queueInputBuffer(
-                                inIdx, 0, 0,
-                                SystemClock.elapsedRealtime() * 1000L,
+                                inIdx, 0, gotFrames * NmAudioTap.BYTES_PER_FRAME,
+                                pts - (gotFrames * 1_000_000L) / sampleRate,
                                 0,
                             )
+                        } else {
+                            enc.queueInputBuffer(inIdx, 0, 0, 0, 0)
                         }
+                    }
+                    if (gotFrames == 0) {
+                        idleSpins++
+                        if (idleSpins % 40 == 0 && reader != null && reader.lagSeconds() < 0.05) {
+                            Thread.sleep(20)
+                        }
+                    } else {
+                        idleSpins = 0
                     }
                     drainAudio(enc, info)
                 } catch (e: Exception) {
@@ -464,8 +499,7 @@ class GameRecorder(private val activity: Activity) {
                 val inIdx = enc.dequeueInputBuffer(50_000)
                 if (inIdx >= 0) {
                     enc.queueInputBuffer(
-                        inIdx, 0, 0,
-                        SystemClock.elapsedRealtime() * 1000L,
+                        inIdx, 0, 0, 0,
                         MediaCodec.BUFFER_FLAG_END_OF_STREAM,
                     )
                 }
@@ -473,13 +507,6 @@ class GameRecorder(private val activity: Activity) {
             } catch (e: Exception) {
             }
         }
-    }
-
-    private var audioFramesRead = 0L
-
-    private fun audioPts(byteCount: Int): Long {
-        val frames = byteCount / 4
-        return (audioFramesRead * 1_000_000_000L) / sampleRate
     }
 
     private fun drainAudio(enc: MediaCodec, info: MediaCodec.BufferInfo) {
@@ -516,14 +543,15 @@ class GameRecorder(private val activity: Activity) {
         }
         audioThread = null
         try {
-            audioRecord?.stop()
+            micRecord?.stop()
         } catch (e: Exception) {
         }
         try {
-            audioRecord?.release()
+            micRecord?.release()
         } catch (e: Exception) {
         }
-        audioRecord = null
+        micRecord = null
+        tapReader = null
         try {
             audioCodec?.stop()
         } catch (e: Exception) {
@@ -645,6 +673,7 @@ class GameRecorder(private val activity: Activity) {
         } catch (e: Exception) {
         }
         stopAudio()
+        NmAudioTap.stop()
         val f = outFile
         release()
         if (f != null && f.isFile && f.length() > 0) {
@@ -678,6 +707,5 @@ class GameRecorder(private val activity: Activity) {
         thread = null
         ioHandler = null
         audioFormat = null
-        projection = null
     }
 }

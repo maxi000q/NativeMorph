@@ -3,7 +3,6 @@ package com.nativemorph.engine.overlay
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.view.inputmethod.EditorInfo
 import android.graphics.Canvas
 import android.graphics.Color
@@ -830,76 +829,41 @@ class ControlOverlay @JvmOverloads constructor(
 
     fun isRecording(): Boolean = recorder?.running?.get() == true
 
-    private val REC_PERMISSION_REQUEST = 9101
-    private val REC_PROJECTION_REQUEST = 9102
+    private val REC_MIC_REQUEST = 9101
     private var recStarting = false
 
     fun startRecording() {
         if (recorder?.running?.get() == true) return
         if (recStarting) return
-        val act = hostActivity ?: return
+        if (hostActivity == null) return
         if (!com.nativemorph.engine.core.GameRecorder.supported()) {
             toastRecordingUnsupported()
             return
         }
         recStarting = true
-        val wantAudio = Prefs.recordAudio(context) &&
-            android.os.Build.VERSION.SDK_INT >= 29
-        if (wantAudio &&
+        val wantMic = Prefs.recordMic(context)
+        if (wantMic &&
             androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.RECORD_AUDIO,
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            if (act is androidx.core.app.ActivityCompat.OnRequestPermissionsResultCallback) {
-            }
             androidx.core.app.ActivityCompat.requestPermissions(
-                act, arrayOf(android.Manifest.permission.RECORD_AUDIO), REC_PERMISSION_REQUEST,
+                hostActivity!!,
+                arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                REC_MIC_REQUEST,
             )
             return
         }
-        if (wantAudio) {
-            askProjection(act)
-        } else {
-            recStarting = false
-            beginRecording(null)
-        }
-    }
-
-    private fun askProjection(act: Activity) {
-        val mpm = act.getSystemService(Context.MEDIA_PROJECTION_SERVICE)
-            as android.media.projection.MediaProjectionManager
-        androidx.core.app.ActivityCompat.startActivityForResult(
-            act, mpm.createScreenCaptureIntent(), REC_PROJECTION_REQUEST, null,
-        )
+        recStarting = false
+        beginRecording()
     }
 
     fun onRecordPermissionResult(requestCode: Int, grantResults: IntArray) {
-        if (requestCode != REC_PERMISSION_REQUEST) return
+        if (requestCode != REC_MIC_REQUEST) return
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val act = hostActivity
         recStarting = false
-        if (!granted || act == null) {
-            beginRecording(null)
-        } else {
-            askProjection(act)
-        }
-    }
-
-    fun onRecordProjectionResult(resultCode: Int, data: Intent?) {
-        recStarting = false
-        if (data == null || resultCode != Activity.RESULT_OK) {
-            beginRecording(null)
-            return
-        }
-        val act = hostActivity ?: return
-        com.nativemorph.engine.core.RecordingService.launch(act, resultCode, data)
-        Thread {
-            val proj = com.nativemorph.engine.core.RecordingService.awaitProjection(
-                com.nativemorph.engine.core.RecordingService.START_TIMEOUT_MS,
-            )
-            post { beginRecording(proj) }
-        }.start()
+        beginRecording(micGranted = granted)
     }
 
     private fun toastRecordingUnsupported() {
@@ -910,17 +874,15 @@ class ControlOverlay @JvmOverloads constructor(
         ).show()
     }
 
-    private fun beginRecording(proj: android.media.projection.MediaProjection?) {
+    private fun beginRecording(micGranted: Boolean = false) {
         if (recorder?.running?.get() == true) return
         if (hostActivity == null) return
         val rec = recorder ?: com.nativemorph.engine.core.GameRecorder(hostActivity!!).also {
             recorder = it
         }
         rec.hudEnabled = Prefs.recordHud(context)
-        rec.audioEnabled = Prefs.recordAudio(context) &&
-            android.os.Build.VERSION.SDK_INT >= 29
-        rec.projection = proj
-        if (rec.audioEnabled && proj == null) rec.audioEnabled = false
+        rec.audioEnabled = Prefs.recordAudio(context)
+        rec.micEnabled = Prefs.recordMic(context) && micGranted
         rec.onSaved = { f ->
             post {
                 android.widget.Toast.makeText(
@@ -931,13 +893,7 @@ class ControlOverlay @JvmOverloads constructor(
             }
         }
         rec.onFailed = {
-            post {
-                if (rec.audioEnabled) {
-                    toastRecordingUnsupported()
-                } else {
-                    toastRecordingUnsupported()
-                }
-            }
+            post { toastRecordingUnsupported() }
         }
         rec.hidePlayerHud = {
             if (quickPanel?.visibility == VISIBLE) quickPanel?.visibility = INVISIBLE
@@ -963,17 +919,6 @@ class ControlOverlay @JvmOverloads constructor(
             handler.removeCallbacks(recTick)
             handler.postDelayed(recTick, 600)
             hideQuickPanel()
-        } else {
-            if (proj != null) {
-                com.nativemorph.engine.core.RecordingService.stopProjection()
-                val act = hostActivity
-                if (act != null) {
-                    act.startService(
-                        Intent(act, com.nativemorph.engine.core.RecordingService::class.java)
-                            .setAction(com.nativemorph.engine.core.RecordingService.ACTION_STOP),
-                    )
-                }
-            }
         }
     }
 
@@ -984,19 +929,6 @@ class ControlOverlay @JvmOverloads constructor(
         recBadge?.visibility = GONE
         handler.removeCallbacks(recTick)
         rec.stop()
-        val act = hostActivity
-        if (act != null) {
-            com.nativemorph.engine.core.RecordingService.stopProjection()
-            try {
-                act.startService(
-                    Intent(
-                        act,
-                        com.nativemorph.engine.core.RecordingService::class.java,
-                    ).setAction(com.nativemorph.engine.core.RecordingService.ACTION_STOP),
-                )
-            } catch (e: Exception) {
-            }
-        }
     }
 
     private fun ensureRecBadge() {

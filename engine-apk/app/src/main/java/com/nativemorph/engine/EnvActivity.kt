@@ -1407,13 +1407,6 @@ class EnvActivity : ComponentActivity() {
         dlg.show()
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 9102) {
-            overlay.onRecordProjectionResult(resultCode, data)
-        }
-    }
-
     override fun onDestroy() {
         // leaving the screen stops the machine; it is a full desktop, not a
         // background service

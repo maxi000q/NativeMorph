@@ -109,6 +109,8 @@ object L10n {
         val recordInputsDesc: String,
         val recordAudio: String,
         val recordAudioDesc: String,
+        val recordMic: String,
+        val recordMicDesc: String,
     )
 
     private val TABLE = mapOf(
@@ -205,6 +207,8 @@ object L10n {
             recordInputsDesc = "Overlays the buttons you press onto gameplay recordings. Turn off for clean video.",
             recordAudio = "Record game audio",
             recordAudioDesc = "Captures the game sound into recordings, even when the phone is muted or the volume is down. Turn off for silent video.",
+            recordMic = "Also record the microphone",
+            recordMicDesc = "Adds your voice from the phone microphone on top of the game audio. The microphone permission is only asked for when you enable this.",
         ),
         "ar" to Strings(
             settingsCategory = "الإعدادات",
@@ -299,6 +303,8 @@ object L10n {
             recordInputsDesc = "يضيف الأزرار التي تضغطها فوق تسجيلات اللعب. أوقفها للحصول على فيديو نظيف.",
             recordAudio = "تسجيل صوت اللعبة",
             recordAudioDesc = "يلتقط صوت اللعبة داخل التسجيلات حتى لو كان صوت الهاتف مكتوماً أو المخفض. أوقفها لفيديو بدون صوت.",
+            recordMic = "تسجيل المايك أيضاً",
+            recordMicDesc = "يضيف صوتك من مايك الهاتف فوق صوت اللعبة. لا يُطلب إذن المايك إلا عند تشغيل هذا الخيار.",
         ),
         "ku" to Strings(
             settingsCategory = "Mîheng",
@@ -393,6 +399,8 @@ object L10n {
             recordInputsDesc = "Bişkojkên ku te pêxist dike li ser tomarkirinên lîstikê zêde dike. Ji bo vîdyoyeke paqij bigire.",
             recordAudio = "Dengê lîstikê tomar bike",
             recordAudioDesc = "Dengê lîstikê digire nav tomarkirinan, her çend dengê telefonê girtî an kêm be. Ji bo vîdyoya bêdeng bigire.",
+            recordMic = "Mîkrofonê jî tomar bike",
+            recordMicDesc = "Dengê te ji mîkrofona telefonê li ser dengê lîstikê zêde dike. Mafê mîkrofonê tenê dema vê vekî tê xwestin.",
         ),
         "pl" to Strings(
             settingsCategory = "Ustawienia",
@@ -487,6 +495,8 @@ object L10n {
             recordInputsDesc = "Nakłada naciskane przyciski na nagrania z rozgrywki. Wyłącz, aby uzyskać czyste wideo.",
             recordAudio = "Nagrywaj dźwięk gry",
             recordAudioDesc = "Nagrywa dźwięk gry do nagrań, nawet gdy telefon jest wyciszony lub głośność jest zmniejszona. Wyłącz, aby uzyskać ciche wideo.",
+            recordMic = "Nagrywaj także mikrofon",
+            recordMicDesc = "Dodaje Twój głos z mikrofonu telefonu do dźwięku gry. Uprawnienie do mikrofonu jest pytane tylko po włączeniu tej opcji.",
         ),
         "fr" to Strings(
             settingsCategory = "Réglages",
@@ -581,6 +591,8 @@ object L10n {
             recordInputsDesc = "Superpose les boutons que vous pressez sur les enregistrements de jeu. Désactivez pour une vidéo propre.",
             recordAudio = "Enregistrer le son du jeu",
             recordAudioDesc = "Capture le son du jeu dans les enregistrements, même lorsque le téléphone est en silencieux ou le volume baissé. Désactivez pour une vidéo muette.",
+            recordMic = "Enregistrer aussi le micro",
+            recordMicDesc = "Ajoute votre voix depuis le micro du téléphone par-dessus le son du jeu. La permission du micro n'est demandée qu'en activant cette option.",
         ),
         "zh" to Strings(
             settingsCategory = "设置",
@@ -675,6 +687,8 @@ object L10n {
             recordInputsDesc = "将你按下的按键叠加显示在游戏录像中。关闭可获得干净的画质。",
             recordAudio = "录制游戏声音",
             recordAudioDesc = "将游戏声音录进视频，即使手机静音或音量调低也会录进去。关闭可得到无声视频。",
+            recordMic = "同时录制麦克风",
+            recordMicDesc = "在游戏声音之上加入你通过手机麦克风说话的声音。只有开启此选项时才会请求麦克风权限。",
         ),
         "ru" to Strings(
             settingsCategory = "Настройки",
@@ -769,6 +783,8 @@ object L10n {
             recordInputsDesc = "Накладывает нажимаемые кнопки на записи геймплея. Отключите для чистого видео.",
             recordAudio = "Записывать звук игры",
             recordAudioDesc = "Записывает звук игры в видео, даже если телефон в беззвучном режиме или громкость убавлена. Отключите для видео без звука.",
+            recordMic = "Записывать и микрофон",
+            recordMicDesc = "Добавляет ваш голос с микрофона телефона поверх звука игры. Разрешение на микрофон запрашивается только при включении этой опции.",
         ),
         "ko" to Strings(
             settingsCategory = "설정",
@@ -863,6 +879,8 @@ object L10n {
             recordInputsDesc = "누른 버튼을 게임 녹화 위에 표시합니다. 깔끔한 영상을 원하면 끄세요.",
             recordAudio = "게임 소리 녹화",
             recordAudioDesc = "휴대폰이 무음이거나 볼륨을 낮춰도 게임 소리를 녹화에 담습니다. 끄면 소리 없는 영상이 됩니다.",
+            recordMic = "마이크도 함께 녹음",
+            recordMicDesc = "게임 소리 위에 휴대폰 마이크로 들리는 목소리를 함께 담습니다. 이 옵션을 켤 때만 마이크 권한을 요청합니다.",
         ),
     )
 

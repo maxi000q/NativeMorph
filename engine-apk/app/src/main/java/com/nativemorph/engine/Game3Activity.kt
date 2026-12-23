@@ -72,13 +72,6 @@ class Game3Activity : FullScreenGodotApp() {
         overlay.onRecordPermissionResult(requestCode, grantResults)
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 9102) {
-            overlay.onRecordProjectionResult(resultCode, data)
-        }
-    }
-
     override fun onGodotMainLoopStarted() {
         super.onGodotMainLoopStarted()
         gameId?.let { CrashSentinel.markCleanExit(this, it) }

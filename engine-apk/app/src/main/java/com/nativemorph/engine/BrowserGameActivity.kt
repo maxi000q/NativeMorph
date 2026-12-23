@@ -67,6 +67,10 @@ class BrowserGameActivity : android.app.Activity() {
         chromeRoot = root
 
         web = WebView(this).apply {
+            addJavascriptInterface(
+                com.nativemorph.engine.core.AudioTapBridge(),
+                "NativeMorphAudio",
+            )
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -94,6 +98,7 @@ class BrowserGameActivity : android.app.Activity() {
                     if (url != null && url.startsWith("http")) {
                         Prefs.setBrowserHome(this@BrowserGameActivity, url)
                     }
+                    view?.evaluateJavascript(com.nativemorph.engine.core.NM_AUDIO_TAP_JS, null)
                     view?.evaluateJavascript(
                         "(function(){" +
                             "function fix(f){try{" +
@@ -414,13 +419,6 @@ class BrowserGameActivity : android.app.Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         overlay.onRecordPermissionResult(requestCode, grantResults)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 9102) {
-            overlay.onRecordProjectionResult(resultCode, data)
-        }
     }
 
     override fun onDestroy() {

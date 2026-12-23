@@ -16,7 +16,7 @@ echo "[sign] apksigner"
 "$BT/apksigner" sign \
   --ks "$KS" --ks-key-alias "$ALIAS" \
   --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+  --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
   "$OUT"
 
 "$BT/apksigner" verify --print-certs "$OUT"

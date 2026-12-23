@@ -134,6 +134,24 @@ class GameActivity : GodotActivity() {
         restartGame(this, newId, false, newRenderer)
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        findViewById<ControlOverlay>(R.id.control_overlay)
+            ?.onRecordPermissionResult(requestCode, grantResults)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9102) {
+            findViewById<ControlOverlay>(R.id.control_overlay)
+                ?.onRecordProjectionResult(resultCode, data)
+        }
+    }
+
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {

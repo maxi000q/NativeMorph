@@ -466,6 +466,11 @@ class SettingsActivity : ComponentActivity() {
             t.recordInputsDesc,
             Prefs.recordHud(this),
         ) { Prefs.setRecordHud(this, it) })
+        c3.addView(switchRow(
+            t.recordAudio,
+            t.recordAudioDesc,
+            Prefs.recordAudio(this),
+        ) { Prefs.setRecordAudio(this, it) })
         body.addView(c3)
     }
 

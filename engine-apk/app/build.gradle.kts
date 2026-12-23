@@ -12,8 +12,8 @@ android {
         applicationId = "com.nativemorph.engine"
         minSdk = 24
         targetSdk = 28
-        versionCode = 28
-        versionName = "0.0.20"
+        versionCode = 29
+        versionName = "0.0.21"
     }
 
     signingConfigs {

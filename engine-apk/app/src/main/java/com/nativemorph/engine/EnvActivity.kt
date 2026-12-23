@@ -768,6 +768,7 @@ class EnvActivity : ComponentActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        overlay.onRecordPermissionResult(requestCode, grantResults)
         if (requestCode != 7) return
         val granted = permissions.isNotEmpty() &&
             grantResults.isNotEmpty() &&
@@ -1404,6 +1405,13 @@ class EnvActivity : ComponentActivity() {
         }
         dlg.negative("Cancel") {}
         dlg.show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9102) {
+            overlay.onRecordProjectionResult(resultCode, data)
+        }
     }
 
     override fun onDestroy() {

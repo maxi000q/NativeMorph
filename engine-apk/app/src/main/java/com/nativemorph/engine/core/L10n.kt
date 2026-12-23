@@ -107,6 +107,8 @@ object L10n {
         val languageChanged: String,
         val recordInputs: String,
         val recordInputsDesc: String,
+        val recordAudio: String,
+        val recordAudioDesc: String,
     )
 
     private val TABLE = mapOf(
@@ -201,6 +203,8 @@ object L10n {
             languageChanged = "Language updated",
             recordInputs = "Show pressed buttons in recordings",
             recordInputsDesc = "Overlays the buttons you press onto gameplay recordings. Turn off for clean video.",
+            recordAudio = "Record game audio",
+            recordAudioDesc = "Captures the game sound into recordings, even when the phone is muted or the volume is down. Turn off for silent video.",
         ),
         "ar" to Strings(
             settingsCategory = "الإعدادات",
@@ -293,6 +297,8 @@ object L10n {
             languageChanged = "تم تحديث اللغة",
             recordInputs = "إظهار الأزرار المضغوطة في التسجيلات",
             recordInputsDesc = "يضيف الأزرار التي تضغطها فوق تسجيلات اللعب. أوقفها للحصول على فيديو نظيف.",
+            recordAudio = "تسجيل صوت اللعبة",
+            recordAudioDesc = "يلتقط صوت اللعبة داخل التسجيلات حتى لو كان صوت الهاتف مكتوماً أو المخفض. أوقفها لفيديو بدون صوت.",
         ),
         "ku" to Strings(
             settingsCategory = "Mîheng",
@@ -385,6 +391,8 @@ object L10n {
             languageChanged = "Ziman hate nûkirin",
             recordInputs = "Bişkojkên pêxistî di tomarkirinan de nîşan bide",
             recordInputsDesc = "Bişkojkên ku te pêxist dike li ser tomarkirinên lîstikê zêde dike. Ji bo vîdyoyeke paqij bigire.",
+            recordAudio = "Dengê lîstikê tomar bike",
+            recordAudioDesc = "Dengê lîstikê digire nav tomarkirinan, her çend dengê telefonê girtî an kêm be. Ji bo vîdyoya bêdeng bigire.",
         ),
         "pl" to Strings(
             settingsCategory = "Ustawienia",
@@ -477,6 +485,8 @@ object L10n {
             languageChanged = "Język zaktualizowany",
             recordInputs = "Pokaż naciśnięte przyciski w nagraniach",
             recordInputsDesc = "Nakłada naciskane przyciski na nagrania z rozgrywki. Wyłącz, aby uzyskać czyste wideo.",
+            recordAudio = "Nagrywaj dźwięk gry",
+            recordAudioDesc = "Nagrywa dźwięk gry do nagrań, nawet gdy telefon jest wyciszony lub głośność jest zmniejszona. Wyłącz, aby uzyskać ciche wideo.",
         ),
         "fr" to Strings(
             settingsCategory = "Réglages",
@@ -569,6 +579,8 @@ object L10n {
             languageChanged = "Langue mise à jour",
             recordInputs = "Afficher les boutons pressés dans les enregistrements",
             recordInputsDesc = "Superpose les boutons que vous pressez sur les enregistrements de jeu. Désactivez pour une vidéo propre.",
+            recordAudio = "Enregistrer le son du jeu",
+            recordAudioDesc = "Capture le son du jeu dans les enregistrements, même lorsque le téléphone est en silencieux ou le volume baissé. Désactivez pour une vidéo muette.",
         ),
         "zh" to Strings(
             settingsCategory = "设置",
@@ -661,6 +673,8 @@ object L10n {
             languageChanged = "语言已更新",
             recordInputs = "在录像中显示按下的按键",
             recordInputsDesc = "将你按下的按键叠加显示在游戏录像中。关闭可获得干净的画质。",
+            recordAudio = "录制游戏声音",
+            recordAudioDesc = "将游戏声音录进视频，即使手机静音或音量调低也会录进去。关闭可得到无声视频。",
         ),
         "ru" to Strings(
             settingsCategory = "Настройки",
@@ -753,6 +767,8 @@ object L10n {
             languageChanged = "Язык обновлён",
             recordInputs = "Показывать нажатия кнопок в записях",
             recordInputsDesc = "Накладывает нажимаемые кнопки на записи геймплея. Отключите для чистого видео.",
+            recordAudio = "Записывать звук игры",
+            recordAudioDesc = "Записывает звук игры в видео, даже если телефон в беззвучном режиме или громкость убавлена. Отключите для видео без звука.",
         ),
         "ko" to Strings(
             settingsCategory = "설정",
@@ -845,6 +861,8 @@ object L10n {
             languageChanged = "언어가 업데이트되었습니다",
             recordInputs = "녹화에 누른 버튼 표시",
             recordInputsDesc = "누른 버튼을 게임 녹화 위에 표시합니다. 깔끔한 영상을 원하면 끄세요.",
+            recordAudio = "게임 소리 녹화",
+            recordAudioDesc = "휴대폰이 무음이거나 볼륨을 낮춰도 게임 소리를 녹화에 담습니다. 끄면 소리 없는 영상이 됩니다.",
         ),
     )
 

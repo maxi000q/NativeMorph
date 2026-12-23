@@ -168,6 +168,12 @@ object Prefs {
     fun setRecordHud(ctx: Context, v: Boolean) =
         sp(ctx).edit().putBoolean("record_hud", v).apply()
 
+    fun recordAudio(ctx: Context): Boolean =
+        sp(ctx).getBoolean("record_audio", true)
+
+    fun setRecordAudio(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean("record_audio", v).apply()
+
     fun bootPlayed(ctx: Context): Boolean = sp(ctx).getBoolean("boot_played", false)
 
     fun setBootPlayed(ctx: Context) =

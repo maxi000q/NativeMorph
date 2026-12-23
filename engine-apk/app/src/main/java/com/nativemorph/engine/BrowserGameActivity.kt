@@ -407,6 +407,22 @@ class BrowserGameActivity : android.app.Activity() {
         web.onResume()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        overlay.onRecordPermissionResult(requestCode, grantResults)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9102) {
+            overlay.onRecordProjectionResult(resultCode, data)
+        }
+    }
+
     override fun onDestroy() {
         web.destroy()
         super.onDestroy()

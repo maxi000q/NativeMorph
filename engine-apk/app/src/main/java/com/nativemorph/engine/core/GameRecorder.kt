@@ -6,10 +6,15 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -21,6 +26,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import java.io.File
+import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -260,6 +266,8 @@ class GameRecorder(private val activity: Activity) {
     val running = AtomicBoolean(false)
     val hud = InputHud()
     var hudEnabled = true
+    var audioEnabled = true
+    var projection: MediaProjection? = null
     var onSaved: ((File) -> Unit)? = null
     var onFailed: (() -> Unit)? = null
     var hidePlayerHud: (() -> Unit)? = null
@@ -279,6 +287,15 @@ class GameRecorder(private val activity: Activity) {
     private var scale = 1f
     private val stopped = AtomicBoolean(false)
     private var basePts = -1L
+
+    private var audioRecord: AudioRecord? = null
+    private var audioCodec: MediaCodec? = null
+    private var audioThread: Thread? = null
+    private var audioTrack = -1
+    private var audioFormatOk = false
+    private var audioBasePts = -1L
+    private var audioBaseRealtime = 0L
+    private var sampleRate = 44100
 
     fun start(): Boolean {
         if (!supported()) {
@@ -337,6 +354,8 @@ class GameRecorder(private val activity: Activity) {
             hud.clear()
             running.set(true)
 
+            if (audioEnabled) startAudio()
+
             thread = HandlerThread("nm-recorder").also { it.start() }
             ioHandler = Handler(thread!!.looper)
             val srcView: View? = surfaceView
@@ -352,6 +371,173 @@ class GameRecorder(private val activity: Activity) {
     }
 
     private fun even(v: Int): Int = if (v % 2 == 0) v else v - 1
+
+    private fun startAudio() {
+        if (Build.VERSION.SDK_INT < 29) return
+        val proj = projection ?: return
+        try {
+            sampleRate = 44100
+            val minBuf = AudioRecord.getMinBufferSize(
+                sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT,
+            )
+            if (minBuf <= 0) return
+            val captureConfig = AudioPlaybackCaptureConfiguration.Builder(proj)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+            val rec = AudioRecord.Builder()
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(minBuf * 4)
+                .setAudioPlaybackCaptureConfig(captureConfig)
+                .build()
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                return
+            }
+            audioFormat = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 2,
+            ).apply {
+                setInteger(
+                    MediaFormat.KEY_AAC_PROFILE,
+                    MediaCodecInfo.CodecProfileLevel.AACObjectLC,
+                )
+                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, minBuf * 2)
+            }
+            val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            enc.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            enc.start()
+            audioRecord = rec
+            audioCodec = enc
+            rec.startRecording()
+            audioBaseRealtime = SystemClock.elapsedRealtime()
+            audioThread = Thread(AudioLoop(), "nm-rec-audio").apply { start() }
+        } catch (e: Exception) {
+            stopAudio()
+        }
+    }
+
+    private var audioFormat: MediaFormat? = null
+
+    private inner class AudioLoop : Runnable {
+        override fun run() {
+            val rec = audioRecord ?: return
+            val enc = audioCodec ?: return
+            val info = MediaCodec.BufferInfo()
+            val bytesPerFrame = 4
+            while (!stopped.get()) {
+                try {
+                    val inIdx = enc.dequeueInputBuffer(10_000)
+                    if (inIdx >= 0) {
+                        val inBuf = enc.getInputBuffer(inIdx)!!
+                        inBuf.clear()
+                        val n = rec.read(inBuf, inBuf.capacity())
+                        if (n > 0) {
+                            val pts = audioPts(n)
+                            enc.queueInputBuffer(
+                                inIdx, 0, n,
+                                pts / 1000,
+                                if (stopped.get()) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0,
+                            )
+                            audioFramesRead += n / bytesPerFrame
+                        } else {
+                            enc.queueInputBuffer(
+                                inIdx, 0, 0,
+                                SystemClock.elapsedRealtime() * 1000L,
+                                0,
+                            )
+                        }
+                    }
+                    drainAudio(enc, info)
+                } catch (e: Exception) {
+                    return
+                }
+            }
+            try {
+                val inIdx = enc.dequeueInputBuffer(50_000)
+                if (inIdx >= 0) {
+                    enc.queueInputBuffer(
+                        inIdx, 0, 0,
+                        SystemClock.elapsedRealtime() * 1000L,
+                        MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                    )
+                }
+                drainAudio(enc, info)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private var audioFramesRead = 0L
+
+    private fun audioPts(byteCount: Int): Long {
+        val frames = byteCount / 4
+        return (audioFramesRead * 1_000_000_000L) / sampleRate
+    }
+
+    private fun drainAudio(enc: MediaCodec, info: MediaCodec.BufferInfo) {
+        while (true) {
+            val idx = enc.dequeueOutputBuffer(info, 0)
+            when {
+                idx == MediaCodec.INFO_TRY_AGAIN_LATER -> return
+                idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    audioFormatOk = true
+                }
+                idx >= 0 -> {
+                    val buf = enc.getOutputBuffer(idx) ?: return
+                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                        info.size = 0
+                    }
+                    if (info.size > 0 && audioFormatOk && muxerStarted && audioTrack >= 0) {
+                        if (audioBasePts < 0) audioBasePts = info.presentationTimeUs
+                        info.presentationTimeUs -= audioBasePts
+                        if (info.presentationTimeUs >= 0) {
+                            muxer?.writeSampleData(audioTrack, buf, info)
+                        }
+                    }
+                    enc.releaseOutputBuffer(idx, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                }
+            }
+        }
+    }
+
+    private fun stopAudio() {
+        try {
+            audioThread?.join(500)
+        } catch (e: Exception) {
+        }
+        audioThread = null
+        try {
+            audioRecord?.stop()
+        } catch (e: Exception) {
+        }
+        try {
+            audioRecord?.release()
+        } catch (e: Exception) {
+        }
+        audioRecord = null
+        try {
+            audioCodec?.stop()
+        } catch (e: Exception) {
+        }
+        try {
+            audioCodec?.release()
+        } catch (e: Exception) {
+        }
+        audioCodec = null
+        audioTrack = -1
+        audioFormatOk = false
+        audioBasePts = -1L
+        audioFramesRead = 0L
+    }
 
     private fun findSurfaceView(root: View): SurfaceView? {
         if (root is SurfaceView) return root
@@ -423,6 +609,9 @@ class GameRecorder(private val activity: Activity) {
                 idx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) return
                 idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     val m = muxer ?: return
+                    if (audioFormatOk && audioTrack < 0 && audioFormat != null) {
+                        audioTrack = m.addTrack(audioFormat!!)
+                    }
                     videoTrack = m.addTrack(c.outputFormat)
                     m.start()
                     muxerStarted = true
@@ -455,6 +644,7 @@ class GameRecorder(private val activity: Activity) {
             codec?.let { drain(it, true) }
         } catch (e: Exception) {
         }
+        stopAudio()
         val f = outFile
         release()
         if (f != null && f.isFile && f.length() > 0) {
@@ -487,5 +677,7 @@ class GameRecorder(private val activity: Activity) {
         thread?.quitSafely()
         thread = null
         ioHandler = null
+        audioFormat = null
+        projection = null
     }
 }

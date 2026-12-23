@@ -27,6 +27,7 @@ class Game3Activity : FullScreenGodotApp() {
 
     private var gameId: String? = null
     private var meta: GameMeta? = null
+    private lateinit var overlay: ControlOverlay
 
     override fun onCreate(savedInstanceState: Bundle?) {
         gameId = intent.getStringExtra(EXTRA_GAME_ID)
@@ -44,7 +45,7 @@ class Game3Activity : FullScreenGodotApp() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
 
-        val overlay = ControlOverlay(this)
+        overlay = ControlOverlay(this)
         addContentView(
             overlay,
             FrameLayout.LayoutParams(
@@ -60,6 +61,22 @@ class Game3Activity : FullScreenGodotApp() {
         val newId = intent.getStringExtra(EXTRA_GAME_ID) ?: return
         if (newId == gameId) return
         GameActivity.restartGame(this, newId, true)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        overlay.onRecordPermissionResult(requestCode, grantResults)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9102) {
+            overlay.onRecordProjectionResult(resultCode, data)
+        }
     }
 
     override fun onGodotMainLoopStarted() {

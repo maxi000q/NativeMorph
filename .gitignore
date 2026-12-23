@@ -25,3 +25,4 @@ Thumbs.db
 
 # NDK build intermediates
 engine-apk/app/.cxx/
+godot3-lib/core

@@ -12,8 +12,8 @@ android {
         applicationId = "com.nativemorph.engine"
         minSdk = 24
         targetSdk = 28
-        versionCode = 29
-        versionName = "0.0.21"
+        versionCode = 30
+        versionName = "0.0.22"
     }
 
     signingConfigs {
@@ -77,32 +77,9 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDir(layout.buildDirectory.dir("generated/webtars"))
+            assets.srcDir("src/main/webtars-src")
         }
     }
-}
-
-val gunzipWebtars = tasks.register<DefaultTask>("gunzipWebtars") {
-    outputs.dir(layout.buildDirectory.dir("generated/webtars"))
-    doLast {
-        val outDir = layout.buildDirectory.dir("generated/webtars").get().asFile
-        outDir.mkdirs()
-        for (name in listOf("a64", "v7")) {
-            val src = file("src/main/webtars-src/nm-extra-web-$name.tar.gz")
-            val dst = File(outDir, "nm-extra-web-$name.tar")
-            val tmp = File(outDir, "nm-extra-web-$name.tar.part")
-            exec {
-                commandLine("gzip", "-dc", src.absolutePath)
-                standardOutput = tmp.outputStream().buffered()
-            }
-            if (dst.exists()) dst.delete()
-            if (!tmp.renameTo(dst)) throw GradleException("could not place $dst")
-        }
-    }
-}
-
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
-    dependsOn(gunzipWebtars)
 }
 
 tasks.matching { it.name == "extractReleaseNativeSymbolTables" }.configureEach {

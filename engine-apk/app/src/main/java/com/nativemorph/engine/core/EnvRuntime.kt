@@ -366,8 +366,9 @@ object EnvRuntime {
     }
 
     /** The desktop ships without any browser; Epiphany + WebKit2GTK are
-     *  bundled per architecture as tar.gz payloads. The packer may store
-     *  the payload as tar or tar.gz, both are accepted. */
+     *  bundled per architecture as gzip-compressed tar payloads named
+     *  .webtaz so the build keeps them compressed inside the APK. The
+     *  packer may also store a plain tar or tar.gz; all are accepted. */
     private fun installWebBrowser(ctx: Context, rootfs: File, log: (String) -> Unit) {
         if (browserLooksIntact(rootfs)) return
         // a broken half-written install from an older app version would keep
@@ -381,17 +382,28 @@ object EnvRuntime {
         // unpacked on top of it
         val is64 = is64BitAbi()
         val ordered = if (is64) listOf(
-            "nm-extra-web-a64.tar", "nm-extra-web-a64.tar.gz",
+            "nm-extra-web-a64.webtaz", "nm-extra-web-a64.tar", "nm-extra-web-a64.tar.gz",
             "nm-extra-web.tar", "nm-extra-web.tar.gz",
-            "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
+            "nm-extra-web-v7.webtaz", "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
         ) else listOf(
-            "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
+            "nm-extra-web-v7.webtaz", "nm-extra-web-v7.tar", "nm-extra-web-v7.tar.gz",
             "nm-extra-web.tar", "nm-extra-web.tar.gz",
+            "nm-extra-web-a64.webtaz", "nm-extra-web-a64.tar", "nm-extra-web-a64.tar.gz",
         )
         for (name in ordered) {
             try {
-                ctx.assets.open(name).use { inp ->
-                    EnvPacks.untar(inp, rootfs, null, { false }, name.endsWith(".gz"))
+                ctx.assets.open(name).use { raw ->
+                    val inp = java.io.PushbackInputStream(raw, 2)
+                    val mark = ByteArray(2)
+                    var off = 0
+                    while (off < 2) {
+                        val n = inp.read(mark, off, 2 - off)
+                        if (n < 0) break
+                        off += n
+                    }
+                    val gz = off == 2 && mark[0] == 0x1f.toByte() && mark[1] == 0x8b.toByte()
+                    if (off > 0) inp.unread(mark, 0, off)
+                    EnvPacks.untar(inp, rootfs, null, { false }, gz)
                 }
             } catch (e: Exception) {
             }

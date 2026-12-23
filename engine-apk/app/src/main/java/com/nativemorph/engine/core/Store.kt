@@ -162,6 +162,12 @@ object Prefs {
     fun setFpsHud(ctx: Context, v: String) =
         sp(ctx).edit().putString("fpshud", v).apply()
 
+    fun recordHud(ctx: Context): Boolean =
+        sp(ctx).getBoolean("record_hud", true)
+
+    fun setRecordHud(ctx: Context, v: Boolean) =
+        sp(ctx).edit().putBoolean("record_hud", v).apply()
+
     fun bootPlayed(ctx: Context): Boolean = sp(ctx).getBoolean("boot_played", false)
 
     fun setBootPlayed(ctx: Context) =

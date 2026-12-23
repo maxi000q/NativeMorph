@@ -82,6 +82,22 @@ class ControlOverlay @JvmOverloads constructor(
     private var imeButton: TextView? = null
     private var imeGuard = false
 
+    private var recorder: com.nativemorph.engine.core.GameRecorder? = null
+    private var recBadge: TextView? = null
+    private var recPulse = false
+    private val recordingActive: Boolean get() = recorder?.running?.get() == true
+    private val imeButtonOn: Boolean get() = imeButton?.visibility == VISIBLE
+    private val recTick = object : Runnable {
+        override fun run() {
+            recPulse = !recPulse
+            val b = recBadge ?: return
+            b.setTextColor(if (recPulse) 0xFFFF5252.toInt() else 0xFFB71C1C.toInt())
+            if (recorder?.running?.get() == true) {
+                handler.postDelayed(this, 600)
+            }
+        }
+    }
+
     private var fpsPill: FpsHud? = null
     private var frameCount = 0L
     private var frameWindowStart = 0L
@@ -314,6 +330,7 @@ class ControlOverlay @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        stopRecording()
         handler.removeCallbacks(fpsUiTick)
         handler.removeCallbacksAndMessages(null)
         try {
@@ -540,6 +557,7 @@ class ControlOverlay @JvmOverloads constructor(
                     when (h) {
                         HANDLE_LMB -> {
                             lmbHeld = true
+                            inj.hudTouch("LMB", true, cursorX, cursorY)
                             inj.touchDown(MOUSE_POINTER, cursorX, cursorY)
                             buzz()
                         }
@@ -593,6 +611,7 @@ class ControlOverlay @JvmOverloads constructor(
     private fun releaseLeftIfHeld() {
         if (lmbHeld) {
             lmbHeld = false
+            inj.hudTouch("LMB", false)
             inj.touchUp(MOUSE_POINTER, cursorX, cursorY)
             buzz()
         }
@@ -808,6 +827,94 @@ class ControlOverlay @JvmOverloads constructor(
         if (quickPanel?.visibility == VISIBLE) hideQuickPanel() else showQuickPanel()
     }
 
+    fun isRecording(): Boolean = recorder?.running?.get() == true
+
+    fun startRecording() {
+        if (recorder?.running?.get() == true) return
+        if (hostActivity == null) return
+        val rec = recorder ?: com.nativemorph.engine.core.GameRecorder(hostActivity!!).also {
+            recorder = it
+        }
+        rec.hudEnabled = Prefs.recordHud(context)
+        rec.onSaved = { f ->
+            post {
+                android.widget.Toast.makeText(
+                    context,
+                    "Recording saved: ${f.name}",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+        rec.onFailed = {
+            post {
+                android.widget.Toast.makeText(
+                    context,
+                    "Screen recording is not supported on this device",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        rec.hidePlayerHud = {
+            if (quickPanel?.visibility == VISIBLE) quickPanel?.visibility = INVISIBLE
+            recBadge?.visibility = INVISIBLE
+            fpsPill?.visibility = INVISIBLE
+            imeButton?.visibility = INVISIBLE
+            imeField?.visibility = INVISIBLE
+            visibility = GONE
+        }
+        rec.showPlayerHud = {
+            visibility = VISIBLE
+            if (quickPanel?.visibility == INVISIBLE) quickPanel?.visibility = VISIBLE
+            if (recordingActive) recBadge?.visibility = VISIBLE
+            if (imeButtonOn) imeButton?.visibility = VISIBLE
+            imeField?.visibility = VISIBLE
+            refreshFpsPill()
+        }
+        if (rec.start()) {
+            inj.hud = if (rec.hudEnabled) rec.hud else null
+            ensureRecBadge()
+            recBadge?.visibility = VISIBLE
+            recPulse = false
+            handler.removeCallbacks(recTick)
+            handler.postDelayed(recTick, 600)
+            hideQuickPanel()
+        }
+    }
+
+    fun stopRecording() {
+        val rec = recorder ?: return
+        if (!rec.running.get()) return
+        inj.hud = null
+        recBadge?.visibility = GONE
+        handler.removeCallbacks(recTick)
+        rec.stop()
+    }
+
+    private fun ensureRecBadge() {
+        if (recBadge != null) return
+        recBadge = TextView(context).apply {
+            text = "REC"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(0xFFFF5252.toInt())
+            setPadding(Ui.dp(10f), Ui.dp(4f), Ui.dp(10f), Ui.dp(4f))
+            background = GradientDrawable().apply {
+                setColor(0x99111418.toInt())
+                cornerRadius = Ui.dp(12f).toFloat()
+                setStroke(1, 0x55FF5252.toInt())
+            }
+        }
+        addView(
+            recBadge,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = Ui.dp(14f)
+                topMargin = Ui.dp(44f)
+            },
+        )
+        recBadge?.visibility = GONE
+    }
+
     private fun hideQuickPanel() {
         quickPanel?.visibility = GONE
     }
@@ -931,6 +1038,18 @@ class ControlOverlay @JvmOverloads constructor(
 
         panel.addView(switchRow("Keyboard button", imeButton?.visibility == VISIBLE) { on ->
             setKeyboardButton(on)
+        })
+
+        panel.addView(switchRow("Record screen", recorder?.running?.get() == true) { on ->
+            if (on) startRecording() else stopRecording()
+        })
+
+        panel.addView(switchRow(
+            "Show pressed buttons in recordings",
+            Prefs.recordHud(context),
+        ) { on ->
+            Prefs.setRecordHud(context, on)
+            recorder?.hudEnabled = on
         })
 
         if (engineFlavor == 2 && webKeyMode) {

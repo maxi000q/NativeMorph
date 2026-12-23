@@ -105,6 +105,8 @@ object L10n {
         val optimizationProfile: String,
         val optimizationProfileDesc: String,
         val languageChanged: String,
+        val recordInputs: String,
+        val recordInputsDesc: String,
     )
 
     private val TABLE = mapOf(
@@ -197,6 +199,8 @@ object L10n {
             optimizationProfile = "Optimization profile",
             optimizationProfileDesc = "Applied when a game is imported. The default is picked from your GPU.",
             languageChanged = "Language updated",
+            recordInputs = "Show pressed buttons in recordings",
+            recordInputsDesc = "Overlays the buttons you press onto gameplay recordings. Turn off for clean video.",
         ),
         "ar" to Strings(
             settingsCategory = "الإعدادات",
@@ -287,6 +291,8 @@ object L10n {
             optimizationProfile = "ملف التحسين",
             optimizationProfileDesc = "يُطبق عند استيراد اللعبة. الافتراضي يُختار حسب وحدة الرسوم.",
             languageChanged = "تم تحديث اللغة",
+            recordInputs = "إظهار الأزرار المضغوطة في التسجيلات",
+            recordInputsDesc = "يضيف الأزرار التي تضغطها فوق تسجيلات اللعب. أوقفها للحصول على فيديو نظيف.",
         ),
         "ku" to Strings(
             settingsCategory = "Mîheng",
@@ -377,6 +383,8 @@ object L10n {
             optimizationProfile = "Profîla optimîzekirinê",
             optimizationProfileDesc = "Dema lîsk tê anîn tê sepandin. Default ji GPUya te tê hilbijartin.",
             languageChanged = "Ziman hate nûkirin",
+            recordInputs = "Bişkojkên pêxistî di tomarkirinan de nîşan bide",
+            recordInputsDesc = "Bişkojkên ku te pêxist dike li ser tomarkirinên lîstikê zêde dike. Ji bo vîdyoyeke paqij bigire.",
         ),
         "pl" to Strings(
             settingsCategory = "Ustawienia",
@@ -467,6 +475,8 @@ object L10n {
             optimizationProfile = "Profil optymalizacji",
             optimizationProfileDesc = "Stosowany przy imporcie gry. Domyślny dobiera się do Twojego GPU.",
             languageChanged = "Język zaktualizowany",
+            recordInputs = "Pokaż naciśnięte przyciski w nagraniach",
+            recordInputsDesc = "Nakłada naciskane przyciski na nagrania z rozgrywki. Wyłącz, aby uzyskać czyste wideo.",
         ),
         "fr" to Strings(
             settingsCategory = "Réglages",
@@ -557,6 +567,8 @@ object L10n {
             optimizationProfile = "Profil d'optimisation",
             optimizationProfileDesc = "Appliqué à l'import du jeu. Le défaut est choisi selon votre GPU.",
             languageChanged = "Langue mise à jour",
+            recordInputs = "Afficher les boutons pressés dans les enregistrements",
+            recordInputsDesc = "Superpose les boutons que vous pressez sur les enregistrements de jeu. Désactivez pour une vidéo propre.",
         ),
         "zh" to Strings(
             settingsCategory = "设置",
@@ -647,6 +659,8 @@ object L10n {
             optimizationProfile = "优化配置",
             optimizationProfileDesc = "导入游戏时应用。默认值根据你的 GPU 选择。",
             languageChanged = "语言已更新",
+            recordInputs = "在录像中显示按下的按键",
+            recordInputsDesc = "将你按下的按键叠加显示在游戏录像中。关闭可获得干净的画质。",
         ),
         "ru" to Strings(
             settingsCategory = "Настройки",
@@ -737,6 +751,8 @@ object L10n {
             optimizationProfile = "Профиль оптимизации",
             optimizationProfileDesc = "Применяется при импорте игры. По умолчанию выбирается по вашему GPU.",
             languageChanged = "Язык обновлён",
+            recordInputs = "Показывать нажатия кнопок в записях",
+            recordInputsDesc = "Накладывает нажимаемые кнопки на записи геймплея. Отключите для чистого видео.",
         ),
         "ko" to Strings(
             settingsCategory = "설정",
@@ -827,6 +843,8 @@ object L10n {
             optimizationProfile = "최적화 프로필",
             optimizationProfileDesc = "게임을 가져올 때 적용됩니다. 기본값은 GPU에 따라 선택됩니다.",
             languageChanged = "언어가 업데이트되었습니다",
+            recordInputs = "녹화에 누른 버튼 표시",
+            recordInputsDesc = "누른 버튼을 게임 녹화 위에 표시합니다. 깔끔한 영상을 원하면 끄세요.",
         ),
     )
 

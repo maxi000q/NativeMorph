@@ -14,6 +14,8 @@ open class GameInputInjector(private val activity: Activity) {
     private val downTimes = HashMap<Int, Long>()
     private val targetLoc = IntArray(2)
 
+    var hud: com.nativemorph.engine.core.InputHud? = null
+
     fun attach(): Boolean {
         val found = findGodotView(activity.window.decorView)
         if (found != null) {
@@ -27,6 +29,18 @@ open class GameInputInjector(private val activity: Activity) {
     }
 
     val ready: Boolean get() = target != null
+
+    fun hudKey(code: Int, down: Boolean) {
+        hud?.let {
+            if (down) it.keyDown(code) else it.keyUp(code)
+        }
+    }
+
+    fun hudTouch(label: String, down: Boolean, x: Float = -1f, y: Float = -1f) {
+        hud?.let {
+            if (down) it.buttonDown(label, x, y) else it.buttonUp(label)
+        }
+    }
 
     private fun findGodotView(v: View): View? {
         val n = v.javaClass.name
@@ -42,6 +56,7 @@ open class GameInputInjector(private val activity: Activity) {
     }
 
     open fun key(code: Int, down: Boolean): Boolean {
+        hudKey(code, down)
         val now = SystemClock.uptimeMillis()
         val downTime = if (down) now else (downTimes.remove(code) ?: now)
         val ev = KeyEvent(
@@ -173,20 +188,24 @@ open class GameInputInjector(private val activity: Activity) {
 
     fun touchDown(pointerId: Int, x: Float, y: Float): Boolean {
         downTimes[pointerId] = SystemClock.uptimeMillis()
+        hudTouch("T$pointerId", true, x, y)
         return dispatchTouch(
             touchEvent(pointerId, MotionEvent.ACTION_DOWN, x, y, downTimes[pointerId]!!)
         )
     }
 
-    fun touchMove(pointerId: Int, x: Float, y: Float): Boolean =
-        dispatchTouch(
+    fun touchMove(pointerId: Int, x: Float, y: Float): Boolean {
+        if (pointerId == 0) hud?.setCursor(x, y, true)
+        return dispatchTouch(
             touchEvent(
                 pointerId, MotionEvent.ACTION_MOVE, x, y,
                 downTimes[pointerId] ?: SystemClock.uptimeMillis(),
             )
         )
+    }
 
     fun touchUp(pointerId: Int, x: Float, y: Float): Boolean {
+        hudTouch("T$pointerId", false)
         val t = downTimes.remove(pointerId) ?: SystemClock.uptimeMillis()
         return dispatchTouch(touchEvent(pointerId, MotionEvent.ACTION_UP, x, y, t))
     }
@@ -228,6 +247,7 @@ open class GameInputInjector(private val activity: Activity) {
     }
 
     fun mouseDown(x: Float, y: Float, secondary: Boolean = false) {
+        hudTouch(if (secondary) "RMB" else "LMB", true, x, y)
         val btn = if (secondary) MotionEvent.BUTTON_SECONDARY else MotionEvent.BUTTON_PRIMARY
         dispatchMouse(
             mouseEvent(SystemClock.uptimeMillis(), MotionEvent.ACTION_DOWN, x, y, btn),
@@ -236,6 +256,7 @@ open class GameInputInjector(private val activity: Activity) {
     }
 
     fun mouseUp(x: Float, y: Float, secondary: Boolean = false) {
+        hudTouch(if (secondary) "RMB" else "LMB", false)
         val btn = if (secondary) MotionEvent.BUTTON_SECONDARY else MotionEvent.BUTTON_PRIMARY
         dispatchMouse(
             mouseEvent(SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, btn),
@@ -244,6 +265,7 @@ open class GameInputInjector(private val activity: Activity) {
     }
 
     fun mouseMove(x: Float, y: Float, buttons: Int = 0) {
+        hud?.setCursor(x, y, true)
         if (buttons != 0) {
             dispatchMouse(
                 mouseEvent(SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x, y, buttons),

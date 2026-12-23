@@ -139,6 +139,7 @@ abstract class Control {
     abstract fun draw(c: Canvas, v: TouchLayoutView)
 
     protected fun key(code: Int, down: Boolean) {
+        owner.injector.hudKey(code, down)
         owner.injector.key(code, down)
     }
 
@@ -172,6 +173,7 @@ class KeyButton(
         if (!pressed) {
             pressed = true
             buzz()
+            owner.injector.hudTouch(label, true, cx, cy)
             key(keyCode, true)
         }
     }
@@ -179,6 +181,7 @@ class KeyButton(
     override fun onUp() {
         if (pressed) {
             pressed = false
+            owner.injector.hudTouch(label, false)
             key(keyCode, false)
         }
     }
@@ -366,6 +369,7 @@ class Trigger(
         if (!pressed) {
             pressed = true
             buzz()
+            owner.injector.hudTouch(label, true, cx, cy)
             key(keyCode, true)
         }
     }
@@ -373,6 +377,7 @@ class Trigger(
     override fun onUp() {
         if (pressed) {
             pressed = false
+            owner.injector.hudTouch(label, false)
             key(keyCode, false)
         }
     }

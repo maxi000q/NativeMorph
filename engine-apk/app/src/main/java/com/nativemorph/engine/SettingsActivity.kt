@@ -459,6 +459,14 @@ class SettingsActivity : ComponentActivity() {
             Prefs.setFpsCap(this, if (key == "unl") 0 else key.toInt())
         })
         body.addView(c2)
+
+        val c3 = card().apply { setPadding(paddingLeft, Ui.dp(14f), paddingRight, paddingBottom) }
+        c3.addView(switchRow(
+            t.recordInputs,
+            t.recordInputsDesc,
+            Prefs.recordHud(this),
+        ) { Prefs.setRecordHud(this, it) })
+        body.addView(c3)
     }
 
     private fun buildControls(body: LinearLayout, t: L10n.Strings) {
